@@ -20,16 +20,22 @@ tasks:
       - npm run dev
 
   dev:backend:
-    desc: Start backend dev server
+    desc: Start backend dev server (needs PostgreSQL, see db:start)
     dir: '{{.BACKEND_DIR}}'
+    deps: [setup:backend]
     cmds:
       - cargo run
 
   dev:fullstack:
-    desc: Start both frontend and backend (parallel)
+    desc: Start database, frontend and backend
     cmds:
-      - task: dev:backend &
-      - task: dev
+      - task: db:start
+      - task: dev:parallel
+
+  dev:parallel:
+    internal: true
+    # deps run in parallel
+    deps: [dev:backend, dev]
 
   # ============ Testing ============
   test:
@@ -155,12 +161,12 @@ tasks:
     dir: '{{.FRONTEND_DIR}}'
     cmds:
       - node scripts/prepare-maps.js
-      - task: setup:backend
 
-  # FIXED: Removed the stray "aps.js" from the echo command
   setup:backend:
-    desc: Setup backend environment
+    desc: Create backend/.env from the example, unless it exists
     dir: '{{.BACKEND_DIR}}'
+    status:
+      - test -f .env
     cmds:
       - cmd: cp .env.example .env
         platforms: [linux, darwin]
@@ -190,6 +196,14 @@ tasks:
       - npx playwright install chromium
 
   # ============ Database ============
+  db:start:
+    desc: Start PostgreSQL in Docker, unless something already listens on its port
+    dir: '{{.BACKEND_DIR}}'
+    status:
+      - node -e "require('net').connect(5432, 'localhost').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+    cmds:
+      - docker compose up -d --wait postgres
+
   db:migrate:
     desc: Run database migrations
     dir: '{{.BACKEND_DIR}}'
