@@ -61,8 +61,6 @@ interface WasmModule {
 	MapfSolver?: MapfSolverConstructor; // bindgen
 	solve?: (mapData: Uint8Array, width: number, height: number, starts: any, goals: any) => any; // component
 	solver_info?: () => string; // bindgen
-	info?: () => string; // component
-	get_stats?: () => any; // component optional
 }
 
 let wasmModule: WasmModule | null = null;
@@ -174,8 +172,6 @@ async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'b
 		let infoString = 'Unknown Solver';
 		if (mode === 'bindgen' && wasmModule.solver_info) {
 			infoString = wasmModule.solver_info();
-		} else if (mode === 'component' && wasmModule.info) {
-			infoString = wasmModule.info();
 		}
 
 		sendResponse(id, { info: infoString });
@@ -253,38 +249,15 @@ async function handleSolve(
 		// JCO handles the Uint8Array -> list<u8> conversion automatically
 		const result = wasmModule.solve(mapData, width, height, startCoords, goalCoords);
 		
-		if (typeof result === 'string') {
-			throw new Error(result); // Result is Result<Solution, string>, JCO might map Err to throw or return object
-		}
-		
-		// Check for success/error pattern often used in WIT results if mapped to object
-		// But usually `result<T, E>` maps to T on success or throws E (if using some bindings)
-		// OR returns { tag: 'ok', val: ... } or { tag: 'err', val: ... }
-		
-		// Assuming standard JCO output for result:
-		// success -> object matching record solution
-		// error -> throws exception (default) OR returns variant. 
-		// Let's assume JCO standard: returns payload directly on success, throws on error?
-		// Actually, result<T,E> often maps to a tagged union in JS: { tag: 'ok', val: ... }
-		
-		// Let's inspect what JCO produces usually for `result`.
-		// It often follows the shape: { tag: 'ok', val: ... } | { tag: 'err', val: ... }
+		// JCO returns `result<list<path>, string>` as { tag, val }, or returns the
+		// paths directly and throws the error, depending on its settings
 		if (result && typeof result === 'object' && 'tag' in result) {
 			if (result.tag === 'err') {
 				throw new Error(result.val);
 			}
-			const sol = result.val;
-			paths = sol.paths; // Already structured: list<path> -> { steps: list<coordinate> }[]
-			
-			// Stats?
-			const stats = wasmModule.get_stats ? wasmModule.get_stats() : null;
-			if (stats) {
-				nodesExpanded = Number(stats['nodes-expanded']);
-			}
+			paths = result.val;
 		} else {
-			// Direct return (if no error variant used, but we used result<...>)
-			// Fallback if binding differs
-			paths = result.paths;
+			paths = result;
 		}
 	}
 
@@ -340,8 +313,6 @@ function handleInfo(id: number): void {
 	let info = 'Unknown Solver';
 	if (wasmModule.solver_info) {
 		info = wasmModule.solver_info();
-	} else if (wasmModule.info) {
-		info = wasmModule.info();
 	}
 
 	sendResponse(id, { info });

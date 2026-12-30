@@ -46,7 +46,7 @@
     height: u32,
     starts: list&lt;coordinate&gt;,   // One &#123;x, y&#125; per agent
     goals: list&lt;coordinate&gt;     // In the same order
-) -> result&lt;solution, string&gt;;  // One path per agent, or an error message</pre>
+) -> result&lt;list&lt;path&gt;, string&gt;;  // One path per agent, or an error message</pre>
 
         <h3>Map and agents</h3>
         <ul>
@@ -102,7 +102,7 @@ crate-type = ["cdylib"]</pre>
 use std::collections::VecDeque;
 
 use exports::mapf::solver::solver::Guest;
-use mapf::solver::types::&#123;Coordinate, Path, Solution, Stats&#125;;
+use mapf::solver::types::&#123;Coordinate, Path&#125;;
 
 struct MySolver;
 
@@ -113,22 +113,13 @@ impl Guest for MySolver &#123;
         _height: u32,
         starts: Vec&lt;Coordinate&gt;,
         goals: Vec&lt;Coordinate&gt;,
-    ) -&gt; Result&lt;Solution, String&gt; &#123;
+    ) -&gt; Result&lt;Vec&lt;Path&gt;, String&gt; &#123;
         let mut paths = Vec::new();
         for (start, goal) in starts.iter().zip(&amp;goals) &#123;
             // TODO: avoid the other agents
             paths.push(shortest_path(&amp;map, width, start, goal).ok_or("no path")?);
         &#125;
-        let cost = paths.iter().map(|p| p.steps.len() as u64 - 1).sum();
-        Ok(Solution &#123; paths, cost &#125;)
-    &#125;
-
-    fn get_stats() -&gt; Option&lt;Stats&gt; &#123;
-        None
-    &#125;
-
-    fn info() -&gt; String &#123;
-        "My solver 0.1".to_string()
+        Ok(paths)
     &#125;
 &#125;
 

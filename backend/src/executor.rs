@@ -127,7 +127,7 @@ impl WasmExecutor {
         let fuel_consumed = self.fuel_limit - store.get_fuel().unwrap_or(0);
 
         let (solution, error) = match result {
-            Ok(Ok(solution)) => (Some(from_wit_solution(solution)), None),
+            Ok(Ok(paths)) => (Some(from_wit_paths(paths)), None),
             Ok(Err(err_msg)) => (None, Some(err_msg)),
             Err(e) => match e.downcast_ref::<Trap>() {
                 Some(Trap::Interrupt) => (
@@ -169,11 +169,10 @@ fn to_wit_coordinates(coords: &[Coordinate]) -> Result<Vec<wit::Coordinate>> {
 
 /// Coordinates too large for `i32` saturate, so validation reports them as out
 /// of bounds instead of seeing a wrapped value.
-fn from_wit_solution(solution: wit::Solution) -> Solution {
+fn from_wit_paths(paths: Vec<wit::Path>) -> Solution {
     let to_i32 = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
     Solution {
-        paths: solution
-            .paths
+        paths: paths
             .into_iter()
             .map(|path| Path {
                 steps: path

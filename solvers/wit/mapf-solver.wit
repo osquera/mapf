@@ -2,16 +2,16 @@
 ///
 /// The contract that all uploaded MAPF solvers must implement. The server calls
 /// `solve` once per level, each time on a fresh copy of the solver, with no access
-/// to files or the network. All functions must be exported.
+/// to files or the network.
 ///
 /// Limits per level: 10 billion instructions, 512 MB of memory, and 30 seconds
 /// including the time to load the solver.
 ///
 /// Changes that would break existing solvers get a new version number.
 
-package mapf:solver@0.1.0;
+package mapf:solver@0.2.0;
 
-/// Core types for MAPF problems and solutions.
+/// Core types for MAPF problems.
 interface types {
     /// A cell of the grid. `x` counts from the left and `y` from the top, both
     /// from 0.
@@ -33,28 +33,11 @@ interface types {
         /// Never empty: an agent that starts at its goal has one step.
         steps: list<coordinate>,
     }
-
-    /// Result of solving a MAPF instance.
-    record solution {
-        /// Exactly one path per agent, in the same order as the input.
-        paths: list<path>,
-        /// Sum over agents of the timestep at which each reaches its goal for
-        /// good. Informational: the arena computes the score from the paths.
-        cost: u64,
-    }
-
-    /// Statistics from a solver run. The arena doesn't use them at the moment.
-    record stats {
-        /// Nodes expanded during search.
-        nodes-expanded: u64,
-        /// Time spent in microseconds.
-        time-us: u64,
-    }
 }
 
 /// The solver interface that WASM modules must export.
 interface solver {
-    use types.{coordinate, solution, stats};
+    use types.{coordinate, path};
 
     /// Solve a MAPF instance.
     ///
@@ -67,21 +50,16 @@ interface solver {
     /// - `goals`: Goal position for each agent in the same order, all different and
     ///   passable. An agent may start at its goal.
     ///
-    /// Returns a solution, or an error message if the solver gives up. The same
-    /// input must always give the same answer.
+    /// Returns exactly one path per agent, in the same order as the input, or an
+    /// error message if the solver gives up. The same input must always give the
+    /// same answer.
     solve: func(
         map-data: list<u8>,
         width: u32,
         height: u32,
         starts: list<coordinate>,
         goals: list<coordinate>,
-    ) -> result<solution, string>;
-
-    /// Get statistics from the last solve call. May always return none.
-    get-stats: func() -> option<stats>;
-
-    /// Solver name and version. The arena shows the name given at upload instead.
-    info: func() -> string;
+    ) -> result<list<path>, string>;
 }
 
 /// World that solvers export.

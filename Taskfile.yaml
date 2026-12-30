@@ -147,6 +147,13 @@ tasks:
       - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-astar/mapf_astar.js' -Destination '../../frontend/static/wasm/'"
         platforms: [windows]
 
+  build:test-component:
+    desc: Build the example solver, also used by the server's tests (needs the wasm32-wasip2 Rust target)
+    dir: '{{.SOLVERS_DIR}}/mapf-test-component'
+    cmds:
+      - cargo build --release --target wasm32-wasip2
+      - node -e "for (const to of ['component.wasm', '../../frontend/static/test-solver.wasm']) require('fs').copyFileSync('../../target/wasm32-wasip2/release/mapf_test_component.wasm', to)"
+
   build:frontend:
     desc: Build frontend for production
     dir: '{{.FRONTEND_DIR}}'

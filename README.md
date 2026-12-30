@@ -120,7 +120,7 @@ solve: func(
     height: u32,
     starts: list<coordinate>,
     goals: list<coordinate>,
-) -> result<solution, string>
+) -> result<list<path>, string>
 ```
 
 That file also has the rules for paths and the limits. The site's `/docs` page adds a
