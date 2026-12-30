@@ -66,6 +66,32 @@ pub struct SubmitResponse {
     pub message: String,
 }
 
+/// Check that the map and agents are well-formed, so a malformed request is
+/// rejected up front instead of being blamed on the solver.
+fn parse_problem(map: MapData, starts: &[Coordinate], goals: &[Coordinate]) -> Result<GridMap> {
+    if map.tiles.len() as u64 != u64::from(map.width) * u64::from(map.height) {
+        return Err(AppError::BadRequest(format!(
+            "Map has {} tiles, expected {}x{}",
+            map.tiles.len(),
+            map.width,
+            map.height
+        )));
+    }
+    if starts.is_empty() || starts.len() != goals.len() {
+        return Err(AppError::BadRequest(format!(
+            "Need at least one agent and one goal per start, got {} starts and {} goals",
+            starts.len(),
+            goals.len()
+        )));
+    }
+
+    Ok(GridMap {
+        width: map.width,
+        height: map.height,
+        tiles: map.tiles,
+    })
+}
+
 /// POST /api/verify
 /// Verify a WASM solver without storing results (open endpoint for testing)
 pub async fn verify(
@@ -82,6 +108,8 @@ pub async fn verify(
         )));
     }
 
+    let grid_map = parse_problem(req.map, &req.starts, &req.goals)?;
+
     // Create executor
     let executor = WasmExecutor::new(
         state.config.solver_timeout_secs,
@@ -89,13 +117,6 @@ pub async fn verify(
         state.config.solver_memory_mb,
     )
     .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
-
-    // Convert map
-    let grid_map = GridMap {
-        width: req.map.width,
-        height: req.map.height,
-        tiles: req.map.tiles,
-    };
 
     // Execute solver
     let solver_result = executor
@@ -169,6 +190,8 @@ pub async fn submit(
         ));
     }
 
+    let grid_map = parse_problem(req.map, &req.starts, &req.goals)?;
+
     // Hash WASM for deduplication
     let mut hasher = Sha256::new();
     hasher.update(&req.wasm_bytes);
@@ -187,12 +210,6 @@ pub async fn submit(
         state.config.solver_memory_mb,
     )
     .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
-
-    let grid_map = GridMap {
-        width: req.map.width,
-        height: req.map.height,
-        tiles: req.map.tiles,
-    };
 
     let solver_result = executor
         .execute(&req.wasm_bytes, &grid_map, &req.starts, &req.goals)
@@ -262,4 +279,31 @@ pub async fn submit(
             )
         },
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(tiles: usize, starts: usize, goals: usize) -> Result<GridMap> {
+        let map = MapData {
+            width: 2,
+            height: 2,
+            tiles: vec![1; tiles],
+        };
+        let agent = Coordinate { x: 0, y: 0 };
+        parse_problem(map, &vec![agent.clone(); starts], &vec![agent; goals])
+    }
+
+    #[test]
+    fn accepts_well_formed_problem() {
+        assert!(parse(4, 1, 1).is_ok());
+    }
+
+    #[test]
+    fn rejects_malformed_problems() {
+        assert!(parse(3, 1, 1).is_err(), "too few tiles");
+        assert!(parse(4, 0, 0).is_err(), "no agents");
+        assert!(parse(4, 2, 1).is_err(), "missing goal");
+    }
 }

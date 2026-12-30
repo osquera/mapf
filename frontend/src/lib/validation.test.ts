@@ -287,4 +287,36 @@ describe('validateSolution', () => {
 		// Should have: 2 diagonal moves + 1 vertex collision
 		expect(result.errors.length).toBeGreaterThanOrEqual(3);
 	});
+
+	it.each([
+		['no paths', 0, 1, 1, 0],
+		['a missing path', 1, 2, 2, 1],
+		['an extra path', 2, 1, 1, 1],
+		['fewer goals than starts', 2, 2, 1, 1]
+	])('rejects %s', (_name, pathCount, startCount, goalCount, agentIndex) => {
+		const cells = [{ x: 0, y: 0 }, { x: 3, y: 3 }];
+		const solution: Solution = {
+			paths: cells.slice(0, pathCount).map((cell) => ({ steps: [cell] })),
+			cost: 0
+		};
+
+		const result = validateSolution(
+			solution,
+			map,
+			cells.slice(0, startCount),
+			cells.slice(0, goalCount)
+		);
+		expect(result.valid).toBe(false);
+		expect(result.errors).toHaveLength(1);
+		expect(result.errors[0]).toMatchObject({ type: 'path_count_mismatch', agentIndex });
+	});
+
+	it('reports an empty path among several agents without crashing', () => {
+		const cells = [{ x: 0, y: 0 }, { x: 3, y: 3 }];
+		const solution: Solution = { paths: [{ steps: [cells[0]] }, { steps: [] }], cost: 0 };
+
+		const result = validateSolution(solution, map, cells, cells);
+		expect(result.valid).toBe(false);
+		expect(result.errors.map((e) => e.type)).toEqual(['empty_path']);
+	});
 });

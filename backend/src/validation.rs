@@ -37,6 +37,7 @@ pub enum ValidationErrorType {
     VertexCollision,
     EdgeCollision,
     EmptyPath,
+    PathCountMismatch,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,15 +260,15 @@ pub fn validate_starts_and_goals(
 ) -> Vec<ValidationError> {
     let mut errors = Vec::new();
 
-    for (i, path) in paths.iter().enumerate() {
+    for (i, ((path, expected_start), expected_goal)) in
+        paths.iter().zip(starts).zip(goals).enumerate()
+    {
         if path.steps.is_empty() {
             continue;
         }
 
         let path_start = &path.steps[0];
         let path_end = &path.steps[path.steps.len() - 1];
-        let expected_start = &starts[i];
-        let expected_goal = &goals[i];
 
         if path_start.x != expected_start.x || path_start.y != expected_start.y {
             errors.push(ValidationError {
@@ -297,9 +298,34 @@ pub fn validate_starts_and_goals(
     errors
 }
 
+/// Validate that there is exactly one path per agent.
+pub fn validate_path_count(
+    paths: &[Path],
+    starts: &[Coordinate],
+    goals: &[Coordinate],
+) -> Vec<ValidationError> {
+    if paths.len() == starts.len() && paths.len() == goals.len() {
+        return Vec::new();
+    }
+
+    vec![ValidationError {
+        error_type: ValidationErrorType::PathCountMismatch,
+        // First index that lacks a path, start or goal
+        agent_index: paths.len().min(starts.len()).min(goals.len()),
+        timestep: None,
+        details: format!(
+            "Solution has {} paths for {} starts and {} goals",
+            paths.len(),
+            starts.len(),
+            goals.len()
+        ),
+    }]
+}
+
 /// Fully validate a MAPF solution.
 ///
 /// Checks:
+/// 0. There is exactly one path per agent (nothing else is checked if not)
 /// 1. All moves are cardinal (N/S/E/W) or wait
 /// 2. All positions are within bounds and on passable cells
 /// 3. Paths start and end at correct positions
@@ -311,7 +337,14 @@ pub fn validate_solution(
     starts: &[Coordinate],
     goals: &[Coordinate],
 ) -> ValidationResult {
-    let mut errors = Vec::new();
+    // Without one path per agent, the checks below can't be matched to agents
+    let mut errors = validate_path_count(&solution.paths, starts, goals);
+    if !errors.is_empty() {
+        return ValidationResult {
+            valid: false,
+            errors,
+        };
+    }
 
     // Validate each path individually
     for (i, path) in solution.paths.iter().enumerate() {
@@ -365,5 +398,95 @@ mod tests {
         let errors = validate_path_cardinal(&path, 0);
         assert_eq!(errors.len(), 1);
         assert!(matches!(errors[0].error_type, ValidationErrorType::DiagonalMove));
+    }
+
+    fn coord(x: i32, y: i32) -> Coordinate {
+        Coordinate { x, y }
+    }
+
+    /// Validate on an open 4x4 map.
+    fn validate(
+        paths: &[&[(i32, i32)]],
+        starts: &[Coordinate],
+        goals: &[Coordinate],
+    ) -> ValidationResult {
+        let map = GridMap {
+            width: 4,
+            height: 4,
+            tiles: vec![1; 16],
+        };
+        let paths = paths
+            .iter()
+            .map(|steps| Path {
+                steps: steps.iter().map(|&(x, y)| coord(x, y)).collect(),
+            })
+            .collect();
+        validate_solution(&Solution { paths }, &map, starts, goals)
+    }
+
+    fn assert_count_mismatch(result: ValidationResult, agent_index: usize) {
+        assert!(!result.valid);
+        assert_eq!(result.errors.len(), 1);
+        assert!(matches!(
+            result.errors[0].error_type,
+            ValidationErrorType::PathCountMismatch
+        ));
+        assert_eq!(result.errors[0].agent_index, agent_index);
+    }
+
+    #[test]
+    fn test_valid_solution() {
+        let result = validate(
+            &[&[(0, 0), (1, 0)], &[(0, 2), (0, 2), (1, 2)]],
+            &[coord(0, 0), coord(0, 2)],
+            &[coord(1, 0), coord(1, 2)],
+        );
+        assert!(result.valid, "{:?}", result.errors);
+    }
+
+    #[test]
+    fn test_no_paths() {
+        assert_count_mismatch(validate(&[], &[coord(0, 0)], &[coord(1, 0)]), 0);
+    }
+
+    #[test]
+    fn test_missing_path() {
+        let result = validate(
+            &[&[(0, 0), (1, 0)]],
+            &[coord(0, 0), coord(0, 2)],
+            &[coord(1, 0), coord(1, 2)],
+        );
+        assert_count_mismatch(result, 1);
+    }
+
+    #[test]
+    fn test_extra_path() {
+        let result = validate(&[&[(0, 0)], &[(3, 3)]], &[coord(0, 0)], &[coord(0, 0)]);
+        assert_count_mismatch(result, 1);
+    }
+
+    #[test]
+    fn test_fewer_goals_than_starts() {
+        let result = validate(
+            &[&[(0, 0)], &[(3, 3)]],
+            &[coord(0, 0), coord(3, 3)],
+            &[coord(0, 0)],
+        );
+        assert_count_mismatch(result, 1);
+    }
+
+    #[test]
+    fn test_empty_path_among_several() {
+        let result = validate(
+            &[&[(0, 0)], &[]],
+            &[coord(0, 0), coord(3, 3)],
+            &[coord(0, 0), coord(3, 3)],
+        );
+        assert!(!result.valid);
+        assert_eq!(result.errors.len(), 1);
+        assert!(matches!(
+            result.errors[0].error_type,
+            ValidationErrorType::EmptyPath
+        ));
     }
 }
