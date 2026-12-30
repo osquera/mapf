@@ -200,7 +200,8 @@ pub async fn submit(
     if req.solver_name.is_empty() {
         return Err(AppError::BadRequest("solver_name is required".to_string()));
     }
-    let suite = suites::find(&req.suite)
+    let version = state.db.versions().await?.open;
+    let suite = suites::find(version, &req.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", req.suite)))?;
 
     if state.db.count_pending_submissions(auth.user_id).await? >= MAX_PENDING_SUBMISSIONS_PER_USER {
@@ -211,12 +212,13 @@ pub async fn submit(
     }
 
     let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
-    let jobs = suite.ladders.iter().map(to_json).collect::<Result<Vec<_>>>()?;
+    let jobs = suite.jobs().map_err(anyhow::Error::from)?;
     let submission_id = state
         .db
         .queue_submission(
             auth.user_id,
             &req.solver_name,
+            version,
             suite.name,
             &wasm_hash,
             &wasm_bytes,

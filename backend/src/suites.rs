@@ -1,15 +1,34 @@
 //! The levels solvers are ranked on. A submission always covers a whole suite,
 //! so a solver can't be tuned to a single level.
 //!
-//! Changing the levels makes earlier submissions incomparable: they would have
-//! to be run again.
+//! To add levels, add a version to `VERSIONS` and run `mapf-server release-levels`.
+//! Never change a released version, since that makes its scores incomparable.
 
 use serde::{Deserialize, Serialize};
 
 /// Suite containing every map.
 pub const ALL: &str = "all";
 
-const GROUPS: &[(&str, &[&str])] = &[
+struct Version {
+    /// Group names and their maps
+    groups: &'static [(&'static str, &'static [&'static str])],
+    agent_counts: fn(map: &str) -> &'static [usize],
+}
+
+/// Version 1 comes first.
+const VERSIONS: &[Version] = &[Version {
+    groups: GROUPS_V1,
+    agent_counts: |map| match map {
+        // The smallest map has only 32 agents per scenario
+        "empty-8-8" => &[2, 10, 30],
+        _ => &[2, 10, 30, 90],
+    },
+}];
+
+/// Newest version. It is only used once it has been released.
+pub const LATEST: i32 = VERSIONS.len() as i32;
+
+const GROUPS_V1: &[(&str, &[&str])] = &[
     (
         "empty",
         &["empty-8-8", "empty-16-16", "empty-32-32", "empty-48-48"],
@@ -83,18 +102,29 @@ impl Suite {
         self.ladders.iter().map(|l| l.agent_counts.len()).sum()
     }
 
+    /// Everything to run for a submission, as stored in the job queue.
+    pub fn jobs(&self) -> serde_json::Result<Vec<String>> {
+        self.ladders.iter().map(serde_json::to_string).collect()
+    }
+
     pub fn map_names(&self) -> Vec<String> {
         self.ladders.iter().map(|l| l.map_name.clone()).collect()
     }
 }
 
-/// Every suite, starting with the one that covers all maps.
-pub fn list() -> Vec<Suite> {
-    let groups: Vec<Suite> = GROUPS
+/// Every suite of a version, starting with the one that covers all maps. Empty if
+/// there is no such version.
+pub fn list(version: i32) -> Vec<Suite> {
+    let index = usize::try_from(version - 1).unwrap_or(usize::MAX);
+    let Some(version) = VERSIONS.get(index) else {
+        return Vec::new();
+    };
+    let groups: Vec<Suite> = version
+        .groups
         .iter()
         .map(|&(name, maps)| Suite {
             name,
-            ladders: maps.iter().flat_map(|map| ladders(map)).collect(),
+            ladders: maps.iter().flat_map(|map| ladders(version, map)).collect(),
         })
         .collect();
     let all = Suite {
@@ -104,20 +134,15 @@ pub fn list() -> Vec<Suite> {
     std::iter::once(all).chain(groups).collect()
 }
 
-pub fn find(name: &str) -> Option<Suite> {
-    list().into_iter().find(|suite| suite.name == name)
+pub fn find(version: i32, name: &str) -> Option<Suite> {
+    list(version).into_iter().find(|suite| suite.name == name)
 }
 
-fn ladders(map: &str) -> impl Iterator<Item = Ladder> + '_ {
-    // The smallest map has only 32 agents per scenario
-    let agent_counts: &[usize] = match map {
-        "empty-8-8" => &[2, 10, 30],
-        _ => &[2, 10, 30, 90],
-    };
+fn ladders<'a>(version: &'a Version, map: &'a str) -> impl Iterator<Item = Ladder> + 'a {
     (1..=SCENARIOS_PER_MAP).map(move |n| Ladder {
         map_name: format!("{map}.map"),
         scenario_id: format!("scen-even/{map}-even-{n}.scen"),
-        agent_counts: agent_counts.to_vec(),
+        agent_counts: (version.agent_counts)(map).to_vec(),
     })
 }
 
@@ -129,7 +154,7 @@ mod tests {
     #[tokio::test]
     async fn every_level_exists() {
         let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../maps/mapf-map"));
-        for ladder in find(ALL).unwrap().ladders {
+        for ladder in (1..=LATEST).flat_map(|v| find(v, ALL).unwrap().ladders) {
             let most = *ladder.agent_counts.iter().max().unwrap();
             crate::benchmark::load(dir, &ladder.map_name, &ladder.scenario_id, most)
                 .await
@@ -146,9 +171,22 @@ mod tests {
             .filter(|name| name.ends_with(".map"))
             .collect();
 
-        let all = find(ALL).unwrap();
+        let all = find(LATEST, ALL).unwrap();
         assert_eq!(all.ladders.len(), files.len() * SCENARIOS_PER_MAP);
         assert_eq!(all.map_names().into_iter().collect::<HashSet<_>>(), files);
-        assert!(find("nope").is_none());
+        assert!(find(LATEST, "nope").is_none());
+        assert!(find(LATEST + 1, ALL).is_none());
+        assert!(find(0, ALL).is_none());
+    }
+
+    /// If this fails, add a new version instead of changing a released one.
+    #[test]
+    fn released_versions_never_change() {
+        use sha2::{Digest, Sha256};
+        let digest = |v| {
+            let suites = serde_json::to_string(&list(v)).unwrap();
+            format!("{:x}", Sha256::digest(suites))[..16].to_string()
+        };
+        assert_eq!(digest(1), "64d5e504f32dfb35");
     }
 }

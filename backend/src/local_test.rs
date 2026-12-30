@@ -9,8 +9,8 @@ use crate::{config::Config, suites, worker};
 
 pub async fn run(wasm: &str, suite: &str) -> anyhow::Result<()> {
     let config = Config::without_database()?;
-    let suite = suites::find(suite).with_context(|| {
-        let names: Vec<_> = suites::list().iter().map(|s| s.name).collect();
+    let suite = suites::find(suites::LATEST, suite).with_context(|| {
+        let names: Vec<_> = suites::list(suites::LATEST).iter().map(|s| s.name).collect();
         format!("Unknown suite {suite}, choose one of: {}", names.join(", "))
     })?;
     let wasm = std::fs::read(wasm).with_context(|| format!("Reading {wasm}"))?;

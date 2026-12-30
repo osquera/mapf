@@ -1,11 +1,19 @@
 use chrono::{DateTime, Utc};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{
+    postgres::{PgArguments, PgPoolOptions},
+    query::QueryAs,
+    PgConnection, PgExecutor, PgPool, Postgres,
+};
 use uuid::Uuid;
 
 use crate::{
     scoring::LevelScore,
     suites::{self, Suite},
 };
+
+/// How many solvers per suite are stored to be run on future levels. With 8 suites
+/// of up to 10 MB each, 20 take at most 1.6 GB.
+const STORED_PER_SUITE: i64 = 20;
 
 #[derive(Clone)]
 pub struct Database {
@@ -69,6 +77,7 @@ pub struct Job {
 pub struct Submission {
     pub solver_name: String,
     pub suite: String,
+    pub version: i32,
     pub completed_at: Option<DateTime<Utc>>,
 }
 
@@ -107,6 +116,105 @@ pub struct LevelResult {
     #[serde(flatten)]
     #[sqlx(flatten)]
     pub score: LevelScore,
+}
+
+/// The start of a query on the submissions ranked in a suite, see `bind_suite`.
+/// Every score is the average over all levels, where unsolved ones count as 0. It is
+/// rounded because the sum depends on the order of the rows, which would make equal
+/// solvers swap places from one query to the next.
+const ENTRIES: &str = "scores AS (
+        SELECT submission_id, COUNT(*) AS solved,
+            COUNT(*) FILTER (WHERE optimal) AS optimal,
+            ROUND((SUM(score) / $2)::numeric, 6)::float8 AS score,
+            ROUND((SUM(cost_score) / $2)::numeric, 6)::float8 AS cost_score,
+            ROUND((SUM(speed_score) / $2)::numeric, 6)::float8 AS speed_score
+        FROM verification_results
+        WHERE valid AND map_name = ANY($1)
+          AND submission_id IN (SELECT id FROM solver_submissions WHERE version = $5)
+        GROUP BY submission_id
+    ), entries AS (
+        SELECT s.id AS submission_id, s.user_id, u.username, s.solver_name,
+            s.submitted_at,
+            COALESCE(solved, 0) AS solved,
+            COALESCE(optimal, 0) AS optimal,
+            COALESCE(score, 0) AS score,
+            COALESCE(cost_score, 0) AS cost_score,
+            COALESCE(speed_score, 0) AS speed_score
+        FROM solver_submissions s
+        JOIN users u ON u.id = s.user_id
+        LEFT JOIN scores ON scores.submission_id = s.id
+        WHERE s.completed_at IS NOT NULL AND s.suite IN ($3, $4) AND s.version = $5
+    )";
+
+const SCORE_ORDER: &str = "score DESC, cost_score DESC, speed_score DESC";
+
+/// Fill in the parameters of `ENTRIES`.
+fn bind_suite<'q, T>(
+    query: QueryAs<'q, Postgres, T, PgArguments>,
+    version: i32,
+    suite: &Suite,
+) -> QueryAs<'q, Postgres, T, PgArguments> {
+    query
+        .bind(suite.map_names())
+        .bind(suite.level_count() as f64)
+        .bind(suite.name)
+        .bind(suites::ALL)
+        .bind(version)
+}
+
+/// Delete the files of finished solvers, except those worth running on future
+/// levels: the best of each suite, counting only the best one of each person.
+async fn delete_unneeded_solvers(tx: &mut PgConnection) -> Result<(), sqlx::Error> {
+    // One at a time, so that nobody decides on outdated rankings
+    lock_stored_solvers(tx).await?;
+    let version = open_version(&mut *tx).await?;
+    let sql = format!(
+        "WITH {ENTRIES}, best_entries AS (
+            SELECT DISTINCT ON (user_id) * FROM entries WHERE solved > 0
+            ORDER BY user_id, {SCORE_ORDER}, submitted_at
+        )
+        SELECT submission_id FROM best_entries
+        ORDER BY {SCORE_ORDER}, submitted_at LIMIT {STORED_PER_SUITE}"
+    );
+    let mut keep: Vec<Uuid> = Vec::new();
+    for suite in suites::list(version) {
+        let best = bind_suite(sqlx::query_as(&sql), version, &suite);
+        keep.extend(best.fetch_all(&mut *tx).await?.into_iter().map(|(id,): (Uuid,)| id));
+    }
+    sqlx::query(
+        "UPDATE solver_submissions SET wasm = NULL
+         WHERE wasm IS NOT NULL AND completed_at IS NOT NULL AND id <> ALL($1)",
+    )
+    .bind(keep)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+async fn lock_stored_solvers(tx: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('stored solvers'))")
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// The level version that solvers are submitted to.
+async fn open_version(db: impl PgExecutor<'_>) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT MAX(version) FROM level_versions")
+        .fetch_one(db)
+        .await
+}
+
+/// Released level versions.
+#[derive(Debug, serde::Serialize)]
+pub struct Versions {
+    /// All of them, oldest first
+    pub versions: Vec<i32>,
+    /// The one shown on the leaderboard
+    pub ranked: i32,
+    /// The one solvers are submitted to. Differs from `ranked` while the stored
+    /// solvers are still being run on new levels.
+    pub open: i32,
 }
 
 // Repository functions
@@ -183,6 +291,7 @@ impl Database {
         &self,
         user_id: Uuid,
         solver_name: &str,
+        version: i32,
         suite: &str,
         wasm_hash: &str,
         wasm: &[u8],
@@ -190,14 +299,15 @@ impl Database {
     ) -> Result<Uuid, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let submission_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm)
-             VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
         )
         .bind(user_id)
         .bind(solver_name)
         .bind(suite)
         .bind(wasm_hash)
         .bind(wasm)
+        .bind(version)
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO jobs (submission_id, request) SELECT $1, UNNEST($2::text[])")
@@ -211,7 +321,7 @@ impl Database {
 
     pub async fn get_submission(&self, id: Uuid) -> Result<Option<Submission>, sqlx::Error> {
         sqlx::query_as::<_, Submission>(
-            "SELECT solver_name, suite, completed_at FROM solver_submissions WHERE id = $1",
+            "SELECT solver_name, suite, version, completed_at FROM solver_submissions WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -238,9 +348,10 @@ impl Database {
 
     pub async fn count_pending_submissions(&self, user_id: Uuid) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar(
-            // The solver is stored until all its jobs are done
+            // Those from before the job queue have no solver and never complete
             "SELECT COUNT(*) FROM solver_submissions
-             WHERE user_id = $1 AND wasm IS NOT NULL",
+             WHERE user_id = $1 AND completed_at IS NULL AND wasm IS NOT NULL
+               AND rerun_of IS NULL",
         )
         .bind(user_id)
         .fetch_one(&self.pool)
@@ -264,8 +375,9 @@ impl Database {
         .await
     }
 
-    /// Take the oldest job of the preferred kind, or else of the other kind. Also
-    /// picks up jobs whose worker stopped sending heartbeats.
+    /// Take the oldest job of the preferred kind, or else of the other kind. Reruns
+    /// on new levels go after new submissions. Also picks up jobs whose worker
+    /// stopped sending heartbeats.
     pub async fn claim_job(&self, prefer_submissions: bool) -> Result<Option<Job>, sqlx::Error> {
         sqlx::query_as::<_, Job>(
             "UPDATE jobs SET status = 'running', attempts = attempts + 1, heartbeat_at = NOW()
@@ -273,7 +385,12 @@ impl Database {
                 SELECT id FROM jobs
                 WHERE status = 'queued'
                    OR (status = 'running' AND heartbeat_at < NOW() - INTERVAL '30 seconds')
-                ORDER BY (submission_id IS NULL) = $1, created_at
+                ORDER BY (submission_id IS NULL) = $1,
+                    EXISTS (
+                        SELECT 1 FROM solver_submissions s
+                        WHERE s.id = submission_id AND s.rerun_of IS NOT NULL
+                    ),
+                    created_at
                 LIMIT 1
                 FOR UPDATE SKIP LOCKED
              )
@@ -357,8 +474,8 @@ impl Database {
             .await?;
         }
 
-        sqlx::query(
-            "UPDATE solver_submissions SET completed_at = NOW(), wasm = NULL
+        let completed = sqlx::query(
+            "UPDATE solver_submissions SET completed_at = NOW()
              WHERE id = $1 AND NOT EXISTS (
                 SELECT 1 FROM jobs WHERE submission_id = $1 AND status <> 'done'
              )",
@@ -366,6 +483,9 @@ impl Database {
         .bind(job.submission_id)
         .execute(&mut *tx)
         .await?;
+        if completed.rows_affected() > 0 {
+            delete_unneeded_solvers(&mut tx).await?;
+        }
         tx.commit().await?;
         Ok(true)
     }
@@ -380,60 +500,105 @@ impl Database {
         Ok(())
     }
 
+    pub async fn versions(&self) -> Result<Versions, sqlx::Error> {
+        let versions: Vec<(i32, bool)> = sqlx::query_as(
+            "SELECT version, NOT EXISTS (
+                SELECT 1 FROM solver_submissions s
+                WHERE s.version = v.version AND s.rerun_of IS NOT NULL
+                  AND s.completed_at IS NULL
+             ) AS ready
+             FROM level_versions v ORDER BY version",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let newest = |only_ready: bool| {
+            let mut found = versions.iter().filter(|(_, ready)| *ready || !only_ready);
+            found.next_back().map_or(1, |(version, _)| *version)
+        };
+        Ok(Versions {
+            ranked: newest(true),
+            open: newest(false),
+            versions: versions.iter().map(|(version, _)| *version).collect(),
+        })
+    }
+
+    /// Open the newest levels for submissions and queue all stored solvers to run
+    /// on them. Returns the version and the number of solvers, or `None` if it was
+    /// already released.
+    pub async fn release_levels(&self) -> anyhow::Result<Option<(i32, usize)>> {
+        let mut tx = self.pool.begin().await?;
+        lock_stored_solvers(&mut tx).await?;
+        if open_version(&mut *tx).await? >= suites::LATEST {
+            return Ok(None);
+        }
+        sqlx::query("INSERT INTO level_versions (version) VALUES ($1)")
+            .bind(suites::LATEST)
+            .execute(&mut *tx)
+            .await?;
+
+        // Including those that are still waiting to run on the old levels
+        let stored: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, suite FROM solver_submissions WHERE wasm IS NOT NULL")
+                .fetch_all(&mut *tx)
+                .await?;
+        let mut count = 0;
+        for (id, suite) in stored {
+            let Some(suite) = suites::find(suites::LATEST, &suite) else {
+                continue;
+            };
+            sqlx::query(
+                "WITH rerun AS (
+                    INSERT INTO solver_submissions
+                        (user_id, solver_name, suite, wasm_hash, wasm, submitted_at,
+                         version, rerun_of)
+                    SELECT user_id, solver_name, suite, wasm_hash, wasm, submitted_at, $2, id
+                    FROM solver_submissions WHERE id = $1
+                    RETURNING id
+                 )
+                 INSERT INTO jobs (submission_id, request)
+                 SELECT id, UNNEST($3::text[]) FROM rerun",
+            )
+            .bind(id)
+            .bind(suites::LATEST)
+            .bind(suite.jobs()?)
+            .execute(&mut *tx)
+            .await?;
+            count += 1;
+        }
+        delete_unneeded_solvers(&mut tx).await?;
+        tx.commit().await?;
+        Ok(Some((suites::LATEST, count)))
+    }
+
     /// Rank solvers over all levels of a suite, each with its best submission.
-    ///
-    /// Every score is the average over all levels, where unsolved ones count as 0.
     pub async fn get_suite_leaderboard(
         &self,
+        version: i32,
         suite: &Suite,
         sort: SortBy,
         limit: i64,
     ) -> Result<Vec<SuiteEntry>, sqlx::Error> {
         let order = match sort {
-            SortBy::Score => "score DESC, cost_score DESC, speed_score DESC",
+            SortBy::Score => SCORE_ORDER,
             SortBy::Cost => "cost_score DESC, speed_score DESC",
             SortBy::Speed => "speed_score DESC, cost_score DESC",
         };
-        sqlx::query_as::<_, SuiteEntry>(&format!(
-            "WITH scores AS (
-                SELECT submission_id, COUNT(*) AS solved,
-                    COUNT(*) FILTER (WHERE optimal) AS optimal,
-                    SUM(score) / $2 AS score,
-                    SUM(cost_score) / $2 AS cost_score,
-                    SUM(speed_score) / $2 AS speed_score
-                FROM verification_results
-                WHERE valid AND map_name = ANY($1)
-                GROUP BY submission_id
-            ), entries AS (
-                SELECT s.id AS submission_id, s.user_id, u.username, s.solver_name,
-                    s.submitted_at,
-                    COALESCE(solved, 0) AS solved,
-                    COALESCE(optimal, 0) AS optimal,
-                    COALESCE(score, 0) AS score,
-                    COALESCE(cost_score, 0) AS cost_score,
-                    COALESCE(speed_score, 0) AS speed_score
-                FROM solver_submissions s
-                JOIN users u ON u.id = s.user_id
-                LEFT JOIN scores ON scores.submission_id = s.id
-                WHERE s.completed_at IS NOT NULL AND s.suite IN ($3, $4)
-            ), best_entries AS (
+        let sql = format!(
+            "WITH {ENTRIES}, best_entries AS (
                 SELECT DISTINCT ON (user_id, solver_name) * FROM entries
                 ORDER BY user_id, solver_name, {order}, submitted_at
             )
-            SELECT * FROM best_entries ORDER BY {order}, submitted_at LIMIT $5"
-        ))
-        .bind(suite.map_names())
-        .bind(suite.level_count() as f64)
-        .bind(suite.name)
-        .bind(suites::ALL)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await
+            SELECT * FROM best_entries ORDER BY {order}, submitted_at LIMIT {limit}"
+        );
+        bind_suite(sqlx::query_as(&sql), version, suite)
+            .fetch_all(&self.pool)
+            .await
     }
 
     /// Rank solvers on one level, each with its best run.
     pub async fn get_level_leaderboard(
         &self,
+        version: i32,
         map_name: &str,
         scenario_id: &str,
         num_agents: i32,
@@ -455,13 +620,15 @@ impl Database {
                 JOIN users u ON u.id = s.user_id
                 WHERE r.valid AND s.completed_at IS NOT NULL
                   AND r.map_name = $1 AND r.scenario_id = $2 AND r.num_agents = $3
+                  AND s.version = $4
                 ORDER BY s.user_id, s.solver_name, {order}, s.submitted_at
             )
-            SELECT * FROM entries ORDER BY {order}, submitted_at LIMIT $4"
+            SELECT * FROM entries ORDER BY {order}, submitted_at LIMIT $5"
         ))
         .bind(map_name)
         .bind(scenario_id)
         .bind(num_agents)
+        .bind(version)
         .bind(limit)
         .fetch_all(&self.pool)
         .await

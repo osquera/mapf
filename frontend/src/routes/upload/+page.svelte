@@ -90,6 +90,10 @@
 		<li>Deterministic output for the same input</li>
 		<li>Maximum binary size: 10 MB</li>
 	</ul>
+	<p>
+		We store the files of the 20 best solvers in each ranking, to run them on levels we add later. We
+		don't publish them. All other files are deleted after running.
+	</p>
 </div>
 
 <style>
@@ -178,6 +182,10 @@
 	.requirements h2 {
 		margin-top: 0;
 		color: #4fc3f7;
+	}
+
+	.requirements p {
+		color: #aaa;
 	}
 
 	.requirements ul {

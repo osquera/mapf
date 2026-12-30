@@ -53,13 +53,16 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 - **GET /api/jobs/:id** - Status of a verify job
   - Returns: `{ status: "queued" | "running" | "done", jobs_ahead, result }`, where `result` holds the validation result and stats once done. Kept for one hour
 
+- **GET /api/versions** - Versions of the levels: `{ versions, ranked, open }`, see [Adding levels](#adding-levels)
+
 - **GET /api/suites** - Suites a solver can be submitted to, with their levels
+  - Query params: `version` (default: the one open for submissions)
 
 - **GET /api/leaderboard** - Rank solvers over a whole suite
-  - Query params: `suite` (default: `all`), `sort` (`score`, `cost` or `speed`), `limit` (default: 100)
+  - Query params: `version` (default: the one currently ranked), `suite` (default: `all`), `sort` (`score`, `cost` or `speed`), `limit` (default: 100)
 
 - **GET /api/leaderboard/level** - Rank solvers on a single level
-  - Query params: `map_name`, `scenario_id`, `num_agents`, `sort`, `limit`
+  - Query params: `version`, `map_name`, `scenario_id`, `num_agents`, `sort`, `limit`
 
 - **GET /api/submissions/:id** - Progress and per-level results of a submission
 
@@ -100,6 +103,24 @@ curl http://localhost:3000/api/verify \
 
 If you raise `MAX_WASM_SIZE_MB`, also raise `MAX_WASM_BYTES` in
 `frontend/src/lib/api/client.ts` and `client_max_body_size` in nginx.
+
+### Adding levels
+
+Levels come in versions, and scores from different versions are never compared. To
+add levels:
+
+1. Add a version to `VERSIONS` in `src/suites.rs`. Never change one that has been
+   released. The files of new maps go in `maps/mapf-map`.
+2. Deploy. Nothing changes for users yet.
+3. Run `mapf-server release-levels` with the server's settings.
+
+New submissions then use the new version, and the stored solvers are run on it with
+lower priority. The leaderboard keeps showing the old version until they are done.
+Afterwards the old one is still available with `?version=`.
+
+A solver's file is only stored while it is among the 20 best of a suite, counting
+only each person's best solver there. Other files are deleted after running, so their
+authors have to submit them again to be ranked on new levels.
 
 ### Scoring
 
@@ -172,6 +193,7 @@ backend/
 - **solver_submissions**: Submitted solvers with metadata
 - **verification_results**: Verification results for leaderboard
 - **jobs**: Queue of solver runs
+- **level_versions**: Released versions of the ranked levels
 
 ## Development
 

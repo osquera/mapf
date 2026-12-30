@@ -5,7 +5,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::{LevelEntry, SortBy, SuiteEntry},
+    db::{LevelEntry, SortBy, SuiteEntry, Versions},
     error::{AppError, Result},
     suites::{self, Suite},
 };
@@ -13,7 +13,15 @@ use crate::{
 use super::AppState;
 
 #[derive(Debug, Deserialize)]
+pub struct SuitesQuery {
+    /// Default: the version open for submissions
+    pub version: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SuiteQuery {
+    /// Version of the levels. Default: the one currently ranked
+    pub version: Option<i32>,
     #[serde(default = "default_suite")]
     pub suite: String,
     #[serde(default)]
@@ -24,6 +32,7 @@ pub struct SuiteQuery {
 
 #[derive(Debug, Deserialize)]
 pub struct LevelQuery {
+    pub version: Option<i32>,
     pub map_name: String,
     pub scenario_id: String,
     pub num_agents: i32,
@@ -43,6 +52,7 @@ fn default_limit() -> i64 {
 
 #[derive(Debug, Serialize)]
 pub struct SuiteLeaderboard {
+    pub version: i32,
     /// Number of levels in the suite
     pub levels: usize,
     pub entries: Vec<SuiteEntry>,
@@ -50,13 +60,34 @@ pub struct SuiteLeaderboard {
 
 #[derive(Debug, Serialize)]
 pub struct LevelLeaderboard {
+    pub version: i32,
     pub entries: Vec<LevelEntry>,
+}
+
+/// The requested version of the levels if it has been released, or the default.
+fn choose(requested: Option<i32>, default: i32, versions: &Versions) -> Result<i32> {
+    let version = requested.unwrap_or(default);
+    if !versions.versions.contains(&version) {
+        return Err(AppError::NotFound(format!("Unknown version: {version}")));
+    }
+    Ok(version)
+}
+
+/// GET /api/versions
+/// Versions of the levels
+pub async fn versions(State(state): State<AppState>) -> Result<Json<Versions>> {
+    Ok(Json(state.db.versions().await?))
 }
 
 /// GET /api/suites
 /// Suites a solver can be submitted to, with their levels
-pub async fn suites() -> Json<Vec<Suite>> {
-    Json(suites::list())
+pub async fn suites(
+    State(state): State<AppState>,
+    Query(query): Query<SuitesQuery>,
+) -> Result<Json<Vec<Suite>>> {
+    let versions = state.db.versions().await?;
+    let version = choose(query.version, versions.open, &versions)?;
+    Ok(Json(suites::list(version)))
 }
 
 /// GET /api/leaderboard
@@ -65,14 +96,17 @@ pub async fn suite(
     State(state): State<AppState>,
     Query(query): Query<SuiteQuery>,
 ) -> Result<Json<SuiteLeaderboard>> {
-    let suite = suites::find(&query.suite)
+    let versions = state.db.versions().await?;
+    let version = choose(query.version, versions.ranked, &versions)?;
+    let suite = suites::find(version, &query.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", query.suite)))?;
     let entries = state
         .db
-        .get_suite_leaderboard(&suite, query.sort, query.limit.clamp(1, 1000))
+        .get_suite_leaderboard(version, &suite, query.sort, query.limit.clamp(1, 1000))
         .await?;
 
     Ok(Json(SuiteLeaderboard {
+        version,
         levels: suite.level_count(),
         entries,
     }))
@@ -84,9 +118,12 @@ pub async fn level(
     State(state): State<AppState>,
     Query(query): Query<LevelQuery>,
 ) -> Result<Json<LevelLeaderboard>> {
+    let versions = state.db.versions().await?;
+    let version = choose(query.version, versions.ranked, &versions)?;
     let entries = state
         .db
         .get_level_leaderboard(
+            version,
             &query.map_name,
             &query.scenario_id,
             query.num_agents,
@@ -94,5 +131,5 @@ pub async fn level(
             query.limit.clamp(1, 1000),
         )
         .await?;
-    Ok(Json(LevelLeaderboard { entries }))
+    Ok(Json(LevelLeaderboard { version, entries }))
 }

@@ -17,6 +17,8 @@ use super::AppState;
 pub struct SubmissionStatus {
     pub solver_name: String,
     pub suite: String,
+    /// Version of the levels
+    pub version: i32,
     /// Whether all levels are done
     pub completed: bool,
     pub levels: usize,
@@ -40,11 +42,12 @@ pub async fn get(
 
     Ok(Json(SubmissionStatus {
         completed: submission.completed_at.is_some(),
-        levels: suites::find(&submission.suite).map_or(0, |s| s.level_count()),
+        levels: suites::find(submission.version, &submission.suite).map_or(0, |s| s.level_count()),
         levels_done: results.len(),
         levels_solved: results.iter().filter(|r| r.valid).count(),
         solver_name: submission.solver_name,
         suite: submission.suite,
+        version: submission.version,
         results,
     }))
 }

@@ -75,7 +75,17 @@ async fn main() -> anyhow::Result<()> {
         },
         ["serve"] => serve(config, db).await,
         ["worker"] => worker::run(config, db).await,
-        _ => anyhow::bail!("Usage: mapf-server [serve | worker | test <solver.wasm> [suite]]"),
+        ["release-levels"] => {
+            match db.release_levels().await? {
+                Some((version, solvers)) => println!(
+                    "Released version {version}. The leaderboard switches to it once the \
+                     {solvers} stored solvers have run."
+                ),
+                None => println!("The newest levels have already been released"),
+            }
+            Ok(())
+        }
+        _ => anyhow::bail!("Usage: mapf-server [serve | worker | release-levels | test <solver.wasm> [suite]]"),
     }
 }
 
@@ -111,6 +121,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         )
         .route("/api/jobs/:id", get(api::jobs::get))
         .route("/api/submissions/:id", get(api::submissions::get))
+        .route("/api/versions", get(api::leaderboard::versions))
         .route("/api/suites", get(api::leaderboard::suites))
         .route("/api/leaderboard", get(api::leaderboard::suite))
         .route("/api/leaderboard/level", get(api::leaderboard::level))
