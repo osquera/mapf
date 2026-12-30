@@ -45,7 +45,7 @@
 	<h2>1. Select your solver</h2>
 	<p class="hint">
 		Your solver must be compiled to WebAssembly (.wasm) and implement the
-		<a href="https://github.com/your-repo/mapf-arena/blob/main/solvers/wit/mapf-solver.wit"
+		<a href="https://github.com/osquera/mapf/blob/main/solvers/wit/mapf-solver.wit"
 			>solver interface</a
 		>.
 	</p>
@@ -81,10 +81,10 @@
 <div class="requirements">
 	<h2>Solver Requirements</h2>
 	<ul>
-		<li>Compiled to <code>wasm32-wasi</code> or <code>wasm32-unknown-unknown</code></li>
+		<li>A WebAssembly component, see <a href="/docs">how to build one</a></li>
 		<li>
 			Exports the <code>solve</code> function per the
-			<a href="/docs/wit">WIT interface</a>
+			<a href="/docs">WIT interface</a>
 		</li>
 		<li>No external dependencies (filesystem, network)</li>
 		<li>Deterministic output for the same input</li>

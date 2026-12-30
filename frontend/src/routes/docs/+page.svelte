@@ -22,8 +22,7 @@
 
         <h3>Architecture</h3>
         <p>
-            The system runs solvers entirely in the browser using <strong>Web Workers</strong>. 
-            Two types of WASM modules are supported:
+            There are two kinds of solvers:
         </p>
         <ol>
             <li>
@@ -35,64 +34,158 @@
         </ol>
     </section>
 
-    <section>
-        <h2>Solver Interface</h2>
+    <section id="solver">
+        <h2>Solver Contract</h2>
         <p>
-            Solvers must implement the WIT interface defined in <code>solvers/wit/mapf-solver.wit</code>. 
-            The system expects a <strong>WASM Component</strong> (not a core WASM module) that exports this interface.
+            A solver is a <strong>WebAssembly component</strong> that implements
+            <a href="https://github.com/osquera/mapf/blob/main/solvers/wit/mapf-solver.wit"><code>mapf-solver.wit</code></a>. Each level is one call to its <code>solve</code> function:
         </p>
-
-        <h3>Function Signature</h3>
         <pre>solve: func(
-    map-data: list&lt;u8&gt;,         // Flattened grid (row-major). 1 = passable, 0 = blocked.
-    width: u32,                  // Grid width
-    height: u32,                 // Grid height
-    starts: list&lt;coordinate&gt;,   // Start positions [&#123;x,y&#125;, ...]
-    goals: list&lt;coordinate&gt;     // Goal positions [&#123;x,y&#125;, ...]
-) -> result&lt;solution, string&gt;;</pre>
+    map-data: list&lt;u8&gt;,         // Row by row. 1 = free, 0 = blocked.
+    width: u32,
+    height: u32,
+    starts: list&lt;coordinate&gt;,   // One &#123;x, y&#125; per agent
+    goals: list&lt;coordinate&gt;     // In the same order
+) -> result&lt;solution, string&gt;;  // One path per agent, or an error message</pre>
 
-        <h3>Data Types</h3>
+        <h3>Map and agents</h3>
         <ul>
-            <li><strong>Coordinate</strong>: <code>{'record { x: u32, y: u32 }'}</code></li>
-            <li><strong>Path</strong>: <code>{'record { steps: list<coordinate> }'}</code> (Must include start and goal)</li>
-            <li><strong>Solution</strong>: <code>{'record { paths: list<path>, cost: u64 }'}</code></li>
+            <li><code>x</code> counts from the left and <code>y</code> from the top, both from 0. Cell <code>&#123;x, y&#125;</code> is <code>map-data[y * width + x]</code>.</li>
+            <li>Every start and goal is a free cell. No two agents share a start, and no two share a goal. An agent may start at its goal.</li>
         </ul>
+
+        <h3>Paths</h3>
+        <ul>
+            <li>Return exactly one path per agent, in the same order as <code>starts</code>.</li>
+            <li>A path lists the agent's cell at every timestep. It begins with the start and ends with the goal. An agent that starts at its goal has a path of one cell.</li>
+            <li>In each timestep an agent moves one cell up, down, left or right, or waits by repeating its cell. There are no diagonal moves.</li>
+            <li>Two agents may never be in the same cell at the same time, or swap cells in one timestep. An agent may enter a cell that another one leaves in the same timestep.</li>
+            <li>Paths can have different lengths. An agent whose path has ended stays at its goal, where others can still collide with it.</li>
+        </ul>
+        <p>Breaking any of these rules means the level isn't solved.</p>
+
+        <h3>Limits</h3>
+        <ul>
+            <li>Per level: 10 billion instructions, 512 MB of memory, and 30 seconds including the time to load the solver.</li>
+            <li>The file can be at most 10 MB.</li>
+            <li>There are no files, network, arguments or environment variables. Anything printed is thrown away.</li>
+            <li>Every level gets a fresh copy of the solver, so nothing can be kept between levels.</li>
+            <li>Give the same answer every time: don't depend on the clock or on random numbers without a fixed seed.</li>
+        </ul>
+
+        <h3>Score</h3>
+        <p>
+            Each solved level gives up to 100 points: 50 for cost, 20 if the cost is known to be the lowest possible, and 30 for using few instructions.
+            Cost is the sum over all agents of the timestep at which they reach their goal for good, including time spent waiting.
+        </p>
     </section>
 
     <section>
         <h2>How to Build a Solver (Rust)</h2>
-        <p>To create a compatible solver using Rust:</p>
-        
         <ol>
             <li>
-                <strong>Setup Crate</strong>: Create a <code>lib</code> crate with <code>crate-type = ["cdylib"]</code>.
+                <strong>Create a project</strong> with a copy of the contract:
+                <pre>cargo new --lib my-solver && cd my-solver
+cargo add wit-bindgen@0.64
+mkdir wit
+curl -o wit/mapf-solver.wit https://raw.githubusercontent.com/osquera/mapf/main/solvers/wit/mapf-solver.wit</pre>
             </li>
             <li>
-                <strong>Add Dependencies</strong>: In <code>Cargo.toml</code>, add:
-                <pre>[dependencies]
-wit-bindgen = "0.36.0"</pre>
+                <strong>Build a library</strong> by adding this to <code>Cargo.toml</code>:
+                <pre>[lib]
+crate-type = ["cdylib"]</pre>
             </li>
             <li>
-                <strong>Implement Interface</strong>: Use <code>wit_bindgen::generate!</code> to reference the WIT file and implement the <code>Guest</code> trait.
-            </li>
-            <li>
-                <strong>Build Core WASM</strong>:
-                <pre>cargo build --target wasm32-unknown-unknown --release</pre>
-            </li>
-            <li>
-                <strong>Componentize</strong>: Convert the core WASM to a Component. You can use <a href="https://github.com/bytecodealliance/jco">jco</a> or <code>wasm-tools</code>.
-                <pre># Using jco componentize
-npx jco componentize target/wasm32-unknown-unknown/release/my_solver.wasm \
-    -w wit/mapf-solver.wit -o my-solver-component.wasm
+                <strong>Write the solver</strong> in <code>src/lib.rs</code>. This one finds shortest paths but doesn't avoid collisions yet:
+                <pre>wit_bindgen::generate!(&#123; path: "wit", world: "mapf-solver" &#125;);
 
-# Or using wasm-tools
-wasm-tools component new target/wasm32-unknown-unknown/release/my_solver.wasm \
-    -o my-solver-component.wasm</pre>
+use std::collections::VecDeque;
+
+use exports::mapf::solver::solver::Guest;
+use mapf::solver::types::&#123;Coordinate, Path, Solution, Stats&#125;;
+
+struct MySolver;
+
+impl Guest for MySolver &#123;
+    fn solve(
+        map: Vec&lt;u8&gt;,
+        width: u32,
+        _height: u32,
+        starts: Vec&lt;Coordinate&gt;,
+        goals: Vec&lt;Coordinate&gt;,
+    ) -&gt; Result&lt;Solution, String&gt; &#123;
+        let mut paths = Vec::new();
+        for (start, goal) in starts.iter().zip(&amp;goals) &#123;
+            // TODO: avoid the other agents
+            paths.push(shortest_path(&amp;map, width, start, goal).ok_or("no path")?);
+        &#125;
+        let cost = paths.iter().map(|p| p.steps.len() as u64 - 1).sum();
+        Ok(Solution &#123; paths, cost &#125;)
+    &#125;
+
+    fn get_stats() -&gt; Option&lt;Stats&gt; &#123;
+        None
+    &#125;
+
+    fn info() -&gt; String &#123;
+        "My solver 0.1".to_string()
+    &#125;
+&#125;
+
+/// Breadth-first search from the goal, then walk downhill from the start.
+fn shortest_path(map: &amp;[u8], width: u32, start: &amp;Coordinate, goal: &amp;Coordinate) -&gt; Option&lt;Path&gt; &#123;
+    let w = width as usize;
+    let index = |c: &amp;Coordinate| c.y as usize * w + c.x as usize;
+    let neighbours = |cell: usize| &#123;
+        let x = cell % w;
+        [
+            (x &gt; 0).then(|| cell - 1),
+            (x + 1 &lt; w).then(|| cell + 1),
+            cell.checked_sub(w),
+            Some(cell + w),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|&amp;n| map.get(n) == Some(&amp;1))
+    &#125;;
+
+    let mut distance = vec![u32::MAX; map.len()];
+    distance[index(goal)] = 0;
+    let mut queue = VecDeque::from([index(goal)]);
+    while let Some(cell) = queue.pop_front() &#123;
+        for n in neighbours(cell) &#123;
+            if distance[n] == u32::MAX &#123;
+                distance[n] = distance[cell] + 1;
+                queue.push_back(n);
+            &#125;
+        &#125;
+    &#125;
+
+    let mut cell = index(start);
+    if distance[cell] == u32::MAX &#123;
+        return None;
+    &#125;
+    let mut cells = vec![cell];
+    while distance[cell] &gt; 0 &#123;
+        cell = neighbours(cell).find(|&amp;n| distance[n] &lt; distance[cell])?;
+        cells.push(cell);
+    &#125;
+    let coordinate = |c: usize| Coordinate &#123; x: (c % w) as u32, y: (c / w) as u32 &#125;;
+    Some(Path &#123; steps: cells.into_iter().map(coordinate).collect() &#125;)
+&#125;
+
+export!(MySolver);</pre>
             </li>
             <li>
-                <strong>Upload</strong>: Upload the resulting <code>my-solver-component.wasm</code> file to the Arena. Custom solvers run on the backend server (not in browser) and provide deterministic instruction counting.
+                <strong>Compile it</strong>. The result is already a component:
+                <pre>rustup target add wasm32-wasip2
+cargo build --release --target wasm32-wasip2</pre>
+            </li>
+            <li>
+                <strong>Try it</strong> by uploading <code>target/wasm32-wasip2/release/my_solver.wasm</code> in the <a href="/arena">Arena</a>.
             </li>
         </ol>
+        <p>Other languages that can build WebAssembly components work too.</p>
     </section>
 
     <section class="todo-section">

@@ -452,6 +452,27 @@ mod tests {
         assert!(result.valid, "{:?}", result.errors);
     }
 
+    /// Rules promised in solvers/wit/mapf-solver.wit
+    #[test]
+    fn test_contract_rules() {
+        let (a, b, c) = (coord(0, 0), coord(1, 0), coord(2, 0));
+
+        // An agent that starts at its goal has one step
+        assert!(validate(&[&[(0, 0)]], &[a.clone()], &[a.clone()]).valid);
+
+        // Agents may follow each other
+        let follow = [&[(0, 0), (1, 0)][..], &[(1, 0), (2, 0)]];
+        assert!(validate(&follow, &[a.clone(), b.clone()], &[b.clone(), c.clone()]).valid);
+
+        // A finished agent is still in the way
+        let through = [&[(1, 0)][..], &[(0, 0), (1, 0), (2, 0)]];
+        let result = validate(&through, &[b.clone(), a], &[b, c]);
+        assert!(matches!(
+            result.errors[0].error_type,
+            ValidationErrorType::VertexCollision
+        ));
+    }
+
     #[test]
     fn test_edge_collision() {
         // Agents 0 and 2 swap; agent 1 follows agent 0, which is allowed

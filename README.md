@@ -123,6 +123,9 @@ solve: func(
 ) -> result<solution, string>
 ```
 
+That file also has the rules for paths and the limits. The site's `/docs` page adds a
+build guide with an example solver.
+
 Dual execution:
 - **Browser**: Built-in solver runs with wasm-bindgen (wasm-pack output)
 - **Server**: Custom solvers run with Wasmtime Component Model natively
