@@ -1,11 +1,10 @@
 /// WASM Component Model executor using wasmtime
 /// Loads and executes MAPF solvers with instruction counting and timeout
 
-use anyhow::{Context, Result};
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, Linker, ResourceTable};
-use wasmtime::*;
-use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiView};
+use wasmtime::{error::Context, *};
+use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::validation::{Coordinate, GridMap, Path, Solution};
 
@@ -15,7 +14,8 @@ mod bindings {
     wasmtime::component::bindgen!({
         path: "../solvers/wit",
         world: "mapf-solver",
-        async: true,
+        imports: { default: async },
+        exports: { default: async },
     });
 }
 
@@ -54,7 +54,6 @@ impl WasmExecutor {
         // Configure engine with fuel metering for instruction counting
         let mut config = Config::new();
         config.wasm_component_model(true);
-        config.async_support(true);
         config.consume_fuel(true);
         config.epoch_interruption(true);
 
@@ -103,7 +102,7 @@ impl WasmExecutor {
 
         // Create linker and add WASI
         let mut linker = Linker::new(&self.engine);
-        wasmtime_wasi::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
 
         // Instantiate and call the solver. Both run guest code, so both can trap.
         let result = async {
@@ -216,12 +215,11 @@ impl ServerWasiState {
 }
 
 impl WasiView for ServerWasiState {
-    fn ctx(&mut self) -> &mut WasiCtx {
-        &mut self.ctx
-    }
-
-    fn table(&mut self) -> &mut ResourceTable {
-        &mut self.table
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.ctx,
+            table: &mut self.table,
+        }
     }
 }
 

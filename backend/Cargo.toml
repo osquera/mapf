@@ -10,9 +10,10 @@ tokio = { version = "1", features = ["full"] }
 tower = { version = "0.4", features = ["util", "timeout", "limit"] }
 tower-http = { version = "0.5", features = ["cors", "trace", "fs"] }
 
-# WASM execution
-wasmtime = { version = "26", features = ["component-model", "cranelift"] }
-wasmtime-wasi = "26"
+# WASM execution. Runs untrusted code, so keep up with security releases:
+# version 48 gets them until August 2028. Only the features we need are enabled.
+wasmtime = { version = "48.0.12", default-features = false, features = ["async", "component-model", "cranelift", "parallel-compilation", "runtime", "std"] }
+wasmtime-wasi = { version = "48.0.12", default-features = false }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
