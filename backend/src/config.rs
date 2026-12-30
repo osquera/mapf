@@ -29,8 +29,21 @@ impl Config {
     }
 
     pub fn from_env() -> anyhow::Result<Self> {
+        Self::load(env::var("DATABASE_URL")?)
+    }
+
+    /// For testing solvers locally, from any directory of the repository.
+    pub fn without_database() -> anyhow::Result<Self> {
+        let mut config = Self::load(String::new())?;
+        if env::var_os("MAPS_DIR").is_none() {
+            config.maps_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../maps/mapf-map").into();
+        }
+        Ok(config)
+    }
+
+    fn load(database_url: String) -> anyhow::Result<Self> {
         Ok(Self {
-            database_url: env::var("DATABASE_URL")?,
+            database_url,
             server_host: env::var("SERVER_HOST").unwrap_or_else(|_| "0.0.0.0".to_string()),
             server_port: env::var("SERVER_PORT")
                 .unwrap_or_else(|_| "3000".to_string())

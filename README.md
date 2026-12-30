@@ -69,6 +69,7 @@ task dev:backend      # Backend only (port 3000)
 │   ├── wit/mapf-solver.wit      # WASM Component Model contract
 │   ├── mapf-core/               # Shared Rust types
 │   └── mapf-astar/              # Reference A* solver
+├── starters/                    # Solvers to build on, in Rust and C++
 ├── maps/
 │   └── mapf-map/                # MovingAI benchmark maps
 │       └── scen-even/           # Scenario files
@@ -123,8 +124,8 @@ solve: func(
 ) -> result<list<path>, string>
 ```
 
-That file also has the rules for paths and the limits. The site's `/docs` page adds a
-build guide with an example solver.
+That file also has the rules for paths and the limits. To write a solver, begin
+with one of the [starter projects](starters/README.md) in Rust and C++.
 
 Dual execution:
 - **Browser**: Built-in solver runs with wasm-bindgen (wasm-pack output)

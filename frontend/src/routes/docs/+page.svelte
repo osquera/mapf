@@ -67,11 +67,19 @@
         <h3>Limits</h3>
         <ul>
             <li>Per level: 10 billion instructions, 512 MB of memory, and 30 seconds including the time to load the solver.</li>
+            <li>One thread and no GPU. 128-bit SIMD instructions work.</li>
+            <li>The instruction count, and so the score, doesn't depend on the server's hardware. Only the time limit does.</li>
             <li>The file can be at most 10 MB.</li>
             <li>There are no files, network, arguments or environment variables. Anything printed is thrown away.</li>
             <li>Every level gets a fresh copy of the solver, so nothing can be kept between levels.</li>
             <li>Give the same answer every time: don't depend on the clock or on random numbers without a fixed seed.</li>
         </ul>
+
+        <h3>What doesn't fit</h3>
+        <p>
+            The ranking compares how much work algorithms need on one thread. Solvers that depend on many cores, a GPU or
+            commercial optimisers such as Gurobi and CPLEX can't take part, so the best solver here isn't necessarily the best one known.
+        </p>
 
         <h3>Score</h3>
         <p>
@@ -81,99 +89,26 @@
     </section>
 
     <section>
-        <h2>How to Build a Solver (Rust)</h2>
+        <h2>How to Build a Solver</h2>
         <ol>
             <li>
-                <strong>Create a project</strong> with a copy of the contract:
-                <pre>cargo new --lib my-solver && cd my-solver
-cargo add wit-bindgen@0.64
-mkdir wit
-curl -o wit/mapf-solver.wit https://raw.githubusercontent.com/osquera/mapf/main/solvers/wit/mapf-solver.wit</pre>
+                <strong>Get the starter projects</strong> for Rust and C++:
+                <pre>git clone https://github.com/osquera/mapf &amp;&amp; cd mapf/starters</pre>
             </li>
             <li>
-                <strong>Build a library</strong> by adding this to <code>Cargo.toml</code>:
-                <pre>[lib]
-crate-type = ["cdylib"]</pre>
-            </li>
-            <li>
-                <strong>Write the solver</strong> in <code>src/lib.rs</code>. This one finds shortest paths but doesn't avoid collisions yet:
-                <pre>wit_bindgen::generate!(&#123; path: "wit", world: "mapf-solver" &#125;);
-
-use std::collections::VecDeque;
-
-use exports::mapf::solver::solver::Guest;
-use mapf::solver::types::&#123;Coordinate, Path&#125;;
-
-struct MySolver;
-
-impl Guest for MySolver &#123;
-    fn solve(
-        map: Vec&lt;u8&gt;,
-        width: u32,
-        _height: u32,
-        starts: Vec&lt;Coordinate&gt;,
-        goals: Vec&lt;Coordinate&gt;,
-    ) -&gt; Result&lt;Vec&lt;Path&gt;, String&gt; &#123;
-        let mut paths = Vec::new();
-        for (start, goal) in starts.iter().zip(&amp;goals) &#123;
-            // TODO: avoid the other agents
-            paths.push(shortest_path(&amp;map, width, start, goal).ok_or("no path")?);
-        &#125;
-        Ok(paths)
-    &#125;
-&#125;
-
-/// Breadth-first search from the goal, then walk downhill from the start.
-fn shortest_path(map: &amp;[u8], width: u32, start: &amp;Coordinate, goal: &amp;Coordinate) -&gt; Option&lt;Path&gt; &#123;
-    let w = width as usize;
-    let index = |c: &amp;Coordinate| c.y as usize * w + c.x as usize;
-    let neighbours = |cell: usize| &#123;
-        let x = cell % w;
-        [
-            (x &gt; 0).then(|| cell - 1),
-            (x + 1 &lt; w).then(|| cell + 1),
-            cell.checked_sub(w),
-            Some(cell + w),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|&amp;n| map.get(n) == Some(&amp;1))
-    &#125;;
-
-    let mut distance = vec![u32::MAX; map.len()];
-    distance[index(goal)] = 0;
-    let mut queue = VecDeque::from([index(goal)]);
-    while let Some(cell) = queue.pop_front() &#123;
-        for n in neighbours(cell) &#123;
-            if distance[n] == u32::MAX &#123;
-                distance[n] = distance[cell] + 1;
-                queue.push_back(n);
-            &#125;
-        &#125;
-    &#125;
-
-    let mut cell = index(start);
-    if distance[cell] == u32::MAX &#123;
-        return None;
-    &#125;
-    let mut cells = vec![cell];
-    while distance[cell] &gt; 0 &#123;
-        cell = neighbours(cell).find(|&amp;n| distance[n] &lt; distance[cell])?;
-        cells.push(cell);
-    &#125;
-    let coordinate = |c: usize| Coordinate &#123; x: (c % w) as u32, y: (c / w) as u32 &#125;;
-    Some(Path &#123; steps: cells.into_iter().map(coordinate).collect() &#125;)
-&#125;
-
-export!(MySolver);</pre>
-            </li>
-            <li>
-                <strong>Compile it</strong>. The result is already a component:
-                <pre>rustup target add wasm32-wasip2
+                <strong>Edit and compile one.</strong> They find shortest paths but don't avoid collisions yet.
+                <a href="https://github.com/osquera/mapf/tree/main/starters#readme">The instructions</a> cover both languages. For Rust:
+                <pre>cd rust
+rustup target add wasm32-wasip2
 cargo build --release --target wasm32-wasip2</pre>
             </li>
             <li>
-                <strong>Try it</strong> by uploading <code>target/wasm32-wasip2/release/my_solver.wasm</code> in the <a href="/arena">Arena</a>.
+                <strong>Test it on your own machine</strong>, with the arena's limits, rules and scoring:
+                <pre>cargo run --release --manifest-path ../../Cargo.toml -p mapf-server -- \
+    test target/wasm32-wasip2/release/my_solver.wasm empty</pre>
+            </li>
+            <li>
+                <strong>Watch it</strong> by uploading the file in the <a href="/arena">Arena</a>.
             </li>
         </ol>
         <p>Other languages that can build WebAssembly components work too.</p>

@@ -21,6 +21,7 @@ mod config;
 mod db;
 mod error;
 mod executor;
+mod local_test;
 mod scoring;
 mod suites;
 mod validation;
@@ -31,6 +32,14 @@ use db::Database;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args[..] {
+        ["test", wasm] => return local_test::run(wasm, suites::ALL).await,
+        ["test", wasm, suite] => return local_test::run(wasm, suite).await,
+        _ => {}
+    }
+
     // Initialize tracing
     tracing_subscriber::registry()
         .with(
@@ -59,14 +68,14 @@ async fn main() -> anyhow::Result<()> {
 
     // In production the web server and the worker are separate, so solvers can't
     // slow down or crash the site
-    match std::env::args().nth(1).as_deref() {
-        None => tokio::select! {
+    match args[..] {
+        [] => tokio::select! {
             result = serve(config.clone(), db.clone()) => result,
             result = worker::run(config, db) => result,
         },
-        Some("serve") => serve(config, db).await,
-        Some("worker") => worker::run(config, db).await,
-        Some(_) => anyhow::bail!("Usage: mapf-server [serve | worker]"),
+        ["serve"] => serve(config, db).await,
+        ["worker"] => worker::run(config, db).await,
+        _ => anyhow::bail!("Usage: mapf-server [serve | worker | test <solver.wasm> [suite]]"),
     }
 }
 

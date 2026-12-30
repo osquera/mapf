@@ -178,7 +178,7 @@ async fn finish(db: &Database, job: &Job, output: Output) -> anyhow::Result<()> 
 }
 
 /// Run a solver on a ladder's levels until it fails one.
-async fn climb(
+pub async fn climb(
     config: &Config,
     wasm: &[u8],
     maps_dir: &Path,
