@@ -87,7 +87,6 @@
 			<a href="/docs">WIT interface</a>
 		</li>
 		<li>No external dependencies (filesystem, network)</li>
-		<li>Deterministic output for the same input</li>
 		<li>Maximum binary size: 10 MB</li>
 	</ul>
 	<p>

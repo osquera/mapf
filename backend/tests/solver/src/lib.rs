@@ -1,13 +1,12 @@
 //! Solver for `tests/e2e.rs`, prebuilt as `tests/solver.wasm`. After changing it,
 //! run `task build:e2e-solver`.
-//!
-//! Uses no `HashMap`, because its random seed changes the number of instructions.
 
 wit_bindgen::generate!({ path: "../../../solvers/wit", world: "mapf-solver" });
 
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque},
+    collections::{BinaryHeap, HashMap, HashSet, VecDeque},
+    time::{Duration, Instant, SystemTime},
 };
 
 use exports::mapf::solver::solver::Guest;
@@ -60,6 +59,27 @@ impl Guest for Solver {
                 }
             }
             "panic" => panic!("on purpose"),
+            "sleep" => {
+                std::thread::sleep(Duration::from_secs(3600));
+                return Err("woke up".into());
+            }
+            // Tries to give a different answer every time
+            "vary" => {
+                let mut random = [0u8; 8];
+                getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+                let numbers: HashSet<u32> = (0..10).collect();
+                return Err(format!("{random:?} {numbers:?} {:?}", SystemTime::now()));
+            }
+            // Works for 0.1 seconds by each clock
+            "timed" => {
+                let (start, date) = (Instant::now(), SystemTime::now());
+                let limit = Duration::from_millis(100);
+                let mut rounds = 0;
+                while start.elapsed() < limit || date.elapsed().unwrap() < limit {
+                    rounds += 1;
+                }
+                return Err(format!("{rounds} rounds"));
+            }
             other => return Err(format!("unknown mode {other}")),
         };
         Ok(paths.into_iter().map(|p| grid.path(p)).collect())
@@ -120,10 +140,10 @@ fn plan(
     grid: &Grid,
     agents: impl Iterator<Item = (usize, usize)>,
 ) -> Result<Vec<Vec<usize>>, String> {
-    let mut occupied = BTreeSet::new(); // (cell, time)
-    let mut moves = BTreeSet::new(); // (from, to, arrival time)
-    let mut last_visit = BTreeMap::new(); // cell -> time
-    let mut parked = BTreeMap::new(); // cell -> from when
+    let mut occupied = HashSet::new(); // (cell, time)
+    let mut moves = HashSet::new(); // (from, to, arrival time)
+    let mut last_visit = HashMap::new(); // cell -> time
+    let mut parked = HashMap::new(); // cell -> from when
     let mut paths = Vec::new();
 
     for (start, goal) in agents {
@@ -132,7 +152,7 @@ fn plan(
             return Err("unreachable goal".into());
         }
         let mut queue = BinaryHeap::from([(Reverse(distance[start]), 0, start)]);
-        let mut came_from = BTreeMap::from([((start, 0), start)]);
+        let mut came_from = HashMap::from([((start, 0), start)]);
         let end = loop {
             let (_, time, cell) = queue.pop().ok_or("no path")?;
             if came_from.len() > 1_000_000 {

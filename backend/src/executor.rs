@@ -4,7 +4,11 @@
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{error::Context, *};
-use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+use sha2::{Digest, Sha256};
+use wasmtime_wasi::{
+    p2::bindings::clocks::wall_clock::Datetime, Deterministic, WasiCtx, WasiCtxBuilder,
+    WasiCtxView, WasiView,
+};
 
 use crate::validation::{Coordinate, GridMap, Path, Solution};
 
@@ -56,6 +60,9 @@ impl WasmExecutor {
         config.wasm_component_model(true);
         config.consume_fuel(true);
         config.epoch_interruption(true);
+        // Would otherwise differ between processors
+        config.cranelift_nan_canonicalization(true);
+        config.relaxed_simd_deterministic(true);
 
         let engine = Engine::new(&config)?;
 
@@ -82,7 +89,10 @@ impl WasmExecutor {
         let goals = to_wit_coordinates(goals).context("Invalid goal position")?;
 
         // Create store with fuel
-        let mut store = Store::new(&self.engine, ServerWasiState::new(self.memory_limit));
+        let mut store = Store::new(
+            &self.engine,
+            ServerWasiState::new(self.memory_limit, self.fuel_limit),
+        );
         store.limiter(|state| &mut state.limits);
         store.set_fuel(self.fuel_limit)?;
         store.fuel_async_yield_interval(Some(FUEL_YIELD_INTERVAL))?;
@@ -103,6 +113,7 @@ impl WasmExecutor {
         // Create linker and add WASI
         let mut linker = Linker::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        use_instruction_clock(&mut linker)?;
 
         // Instantiate and call the solver. Both run guest code, so both can trap.
         let result = async {
@@ -188,18 +199,57 @@ fn from_wit_paths(paths: Vec<wit::Path>) -> Solution {
     }
 }
 
+/// Replace the clocks by one that counts instructions, 1 billion per second. Real
+/// time would give a solver that looks at it a different score in every run.
+fn use_instruction_clock(linker: &mut Linker<ServerWasiState>) -> Result<()> {
+    fn elapsed(store: &StoreContextMut<ServerWasiState>) -> Result<Duration> {
+        Ok(Duration::from_nanos(store.data().fuel_limit - store.get_fuel()?))
+    }
+
+    linker.allow_shadowing(true);
+    linker
+        .instance("wasi:clocks/monotonic-clock@0.2.12")?
+        .func_wrap("now", |store, ()| {
+            Ok((elapsed(&store)?.as_nanos() as u64,))
+        })?;
+    linker
+        .instance("wasi:clocks/wall-clock@0.2.12")?
+        .func_wrap("now", |store, ()| {
+            let elapsed = elapsed(&store)?;
+            Ok((Datetime {
+                seconds: elapsed.as_secs(),
+                nanoseconds: elapsed.subsec_nanos(),
+            },))
+        })?;
+    linker.allow_shadowing(false);
+    Ok(())
+}
+
+/// "Random" numbers that are the same in every run, for the same reason.
+fn fixed_random() -> Deterministic {
+    // It repeats these bytes, so make it a few thousand
+    let bytes = (0..=255u8).flat_map(|i| Sha256::digest([i]));
+    Deterministic::new(bytes.collect())
+}
+
 /// WASI state for the component
 struct ServerWasiState {
     ctx: WasiCtx,
     table: ResourceTable,
     limits: StoreLimits,
+    fuel_limit: u64,
 }
 
 impl ServerWasiState {
-    fn new(memory_limit: usize) -> Self {
+    fn new(memory_limit: usize, fuel_limit: u64) -> Self {
         Self {
             // No stdio, files, environment or network
-            ctx: WasiCtxBuilder::new().build(),
+            ctx: WasiCtxBuilder::new()
+                .secure_random(fixed_random())
+                .insecure_random(fixed_random())
+                .insecure_random_seed(0x6d61_7066)
+                .build(),
+            fuel_limit,
             table: ResourceTable::new(),
             // The size limits are per memory and table, so cap their number too
             limits: StoreLimitsBuilder::new()
@@ -273,6 +323,52 @@ mod tests {
 
         assert!(first.instruction_count.unwrap() > 0);
         assert_eq!(first.instruction_count, second.instruction_count);
+    }
+
+    /// `tests/solver`, set to one of its modes.
+    fn solver(mode: &str) -> Vec<u8> {
+        let mut wasm = include_bytes!("../tests/solver.wasm").to_vec();
+        let marker = b"MODE=plan       ";
+        let at = wasm.windows(marker.len()).position(|w| w == marker).unwrap() + 5;
+        wasm[at..at + 11].copy_from_slice(format!("{mode:<11}").as_bytes());
+        wasm
+    }
+
+    async fn run_mode(executor: &WasmExecutor, mode: &str) -> SolverResult {
+        let map = GridMap {
+            width: 4,
+            height: 4,
+            tiles: vec![1; 16],
+        };
+        let (starts, goals) = ([coord(0, 0), coord(3, 0)], [coord(3, 0), coord(0, 0)]);
+        let result = executor.execute(&solver(mode), &map, &starts, &goals).await;
+        result.unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_run_is_the_same() {
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
+        // "plan" uses a `HashMap`, which is seeded with a random number
+        for mode in ["plan", "vary", "timed"] {
+            let (a, b) = (run_mode(&executor, mode).await, run_mode(&executor, mode).await);
+            assert_eq!(a.error, b.error, "{mode}");
+            assert_eq!(a.stats.instruction_count, b.stats.instruction_count, "{mode}");
+        }
+    }
+
+    #[tokio::test]
+    async fn clock_counts_instructions() {
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
+        let result = run_mode(&executor, "timed").await;
+        let count = result.stats.instruction_count.unwrap();
+        assert!((100_000_000..110_000_000).contains(&count), "{count}");
+    }
+
+    #[tokio::test]
+    async fn sleeping_does_not_avoid_the_timeout() {
+        let executor = WasmExecutor::new(2, 1_000_000_000, 64).unwrap();
+        let result = run_mode(&executor, "sleep").await;
+        assert_eq!(result.error.as_deref(), Some("Solver timeout after 2s"));
     }
 
     #[tokio::test]

@@ -8,6 +8,9 @@
 /// including the time to load the solver. Solvers get one thread and no GPU. The
 /// instruction count, and so the score, doesn't depend on the server's hardware.
 ///
+/// Every run is identical. Random numbers are the same each time, and the clock counts
+/// instructions: 1 billion is 1 second.
+///
 /// Changes that would break existing solvers get a new version number.
 
 package mapf:solver@0.2.0;
@@ -52,8 +55,7 @@ interface solver {
     ///   passable. An agent may start at its goal.
     ///
     /// Returns exactly one path per agent, in the same order as the input, or an
-    /// error message if the solver gives up. The same input must always give the
-    /// same answer.
+    /// error message if the solver gives up.
     solve: func(
         map-data: list<u8>,
         width: u32,

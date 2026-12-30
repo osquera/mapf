@@ -72,7 +72,7 @@
             <li>The file can be at most 10 MB.</li>
             <li>There are no files, network, arguments or environment variables. Anything printed is thrown away.</li>
             <li>Every level gets a fresh copy of the solver, so nothing can be kept between levels.</li>
-            <li>Give the same answer every time: don't depend on the clock or on random numbers without a fixed seed.</li>
+            <li>Every run is identical. Random numbers are the same each time, and the clock counts instructions: 1 billion is 1 second.</li>
         </ul>
 
         <h3>What doesn't fit</h3>
