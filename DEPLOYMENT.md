@@ -71,7 +71,7 @@ DATABASE_URL=postgres://mapf:CHANGE_ME_PASSWORD@postgres/mapf_arena
 SERVER_HOST=0.0.0.0
 SERVER_PORT=3000
 RUST_LOG=info,mapf_server=debug
-CORS_ALLOWED_ORIGINS=https://mapf.dev,https://your-domain.com
+CORS_ALLOWED_ORIGINS=https://mapf.dev,https://www.mapf.dev
 MAX_WASM_SIZE_MB=10
 SOLVER_TIMEOUT_SECS=30
 SOLVER_INSTRUCTION_LIMIT=10000000000

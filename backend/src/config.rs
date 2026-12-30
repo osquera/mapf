@@ -23,7 +23,7 @@ impl Config {
             cors_allowed_origins: env::var("CORS_ALLOWED_ORIGINS")
                 .unwrap_or_else(|_| "http://localhost:5173".to_string())
                 .split(',')
-                .map(String::from)
+                .map(|origin| origin.trim().to_string())
                 .collect(),
             max_wasm_size_mb: env::var("MAX_WASM_SIZE_MB")
                 .unwrap_or_else(|_| "10".to_string())
