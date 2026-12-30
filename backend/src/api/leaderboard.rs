@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::{
     extract::{Query, State},
     Json,
@@ -56,6 +58,20 @@ pub struct SuiteLeaderboard {
     /// Number of levels in the suite
     pub levels: usize,
     pub entries: Vec<SuiteEntry>,
+    /// Solvers that were last ranked in an earlier version. Their scores can't be
+    /// compared with those of `entries`
+    pub earlier: Vec<EarlierEntry>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EarlierEntry {
+    pub version: i32,
+    /// Position in the ranking of that version, starting at 1
+    pub rank: usize,
+    /// Number of levels in the suite in that version
+    pub levels: usize,
+    #[serde(flatten)]
+    pub entry: SuiteEntry,
 }
 
 #[derive(Debug, Serialize)]
@@ -100,15 +116,42 @@ pub async fn suite(
     let version = choose(query.version, versions.ranked, &versions)?;
     let suite = suites::find(version, &query.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", query.suite)))?;
-    let entries = state
+    let limit = query.limit.clamp(1, 1000) as usize;
+    let mut entries = state
         .db
-        .get_suite_leaderboard(version, &suite, query.sort, query.limit.clamp(1, 1000))
+        .get_suite_leaderboard(version, &suite, query.sort)
         .await?;
+
+    let key = |entry: &SuiteEntry| (entry.username.clone(), entry.solver_name.clone());
+    let mut seen: HashSet<_> = entries.iter().map(key).collect();
+    let mut earlier = Vec::new();
+    for &version in versions.versions.iter().rev().filter(|&&v| v < version) {
+        let Some(suite) = suites::find(version, &query.suite) else {
+            continue;
+        };
+        let ranking = state
+            .db
+            .get_suite_leaderboard(version, &suite, query.sort)
+            .await?;
+        for (i, entry) in ranking.into_iter().enumerate() {
+            if entry.solved > 0 && seen.insert(key(&entry)) {
+                earlier.push(EarlierEntry {
+                    version,
+                    rank: i + 1,
+                    levels: suite.level_count(),
+                    entry,
+                });
+            }
+        }
+    }
+    entries.truncate(limit);
+    earlier.truncate(limit);
 
     Ok(Json(SuiteLeaderboard {
         version,
         levels: suite.level_count(),
         entries,
+        earlier,
     }))
 }
 

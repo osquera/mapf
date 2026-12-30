@@ -104,9 +104,29 @@ export interface SuiteEntry {
 	submitted_at: string;
 }
 
+/** A solver that was last ranked in an earlier version of the levels */
+export interface EarlierEntry extends SuiteEntry {
+	version: number;
+	/** Position in the ranking of that version */
+	rank: number;
+	levels: number;
+}
+
 export interface SuiteLeaderboard {
+	version: number;
 	levels: number;
 	entries: SuiteEntry[];
+	earlier: EarlierEntry[];
+}
+
+/** Versions of the ranked levels. Scores of different versions can't be compared */
+export interface Versions {
+	/** Oldest first */
+	versions: number[];
+	/** The one shown on the leaderboard */
+	ranked: number;
+	/** The one solvers are submitted to */
+	open: number;
 }
 
 export interface LevelEntry {
@@ -224,9 +244,14 @@ export class BackendClient {
 		return response.json();
 	}
 
-	/** Get the suites a solver can be submitted to */
-	async getSuites(): Promise<Suite[]> {
-		return this.get('/api/suites');
+	/** Get the versions of the ranked levels */
+	async getVersions(): Promise<Versions> {
+		return this.get('/api/versions');
+	}
+
+	/** Get the suites of a version, by default the one solvers can be submitted to */
+	async getSuites(version?: number): Promise<Suite[]> {
+		return this.get(version ? `/api/suites?version=${version}` : '/api/suites');
 	}
 
 	/** Get the progress and per-level results of a submission */
@@ -235,17 +260,25 @@ export class BackendClient {
 	}
 
 	/** Rank solvers over all levels of a suite */
-	async getLeaderboard(suite: string, sort: SortBy): Promise<SuiteLeaderboard> {
-		return this.get(`/api/leaderboard?${new URLSearchParams({ suite, sort })}`);
+	async getLeaderboard(version: number, suite: string, sort: SortBy): Promise<SuiteLeaderboard> {
+		const params = { version: String(version), suite, sort };
+		return this.get(`/api/leaderboard?${new URLSearchParams(params)}`);
 	}
 
 	/** Rank solvers on a single level */
 	async getLevelLeaderboard(
+		version: number,
 		{ map_name, scenario_id }: Ladder,
 		numAgents: number,
 		sort: SortBy
 	): Promise<LevelEntry[]> {
-		const params = { map_name, scenario_id, num_agents: String(numAgents), sort };
+		const params = {
+			version: String(version),
+			map_name,
+			scenario_id,
+			num_agents: String(numAgents),
+			sort
+		};
 		const data = await this.get<{ entries: LevelEntry[] }>(
 			`/api/leaderboard/level?${new URLSearchParams(params)}`
 		);

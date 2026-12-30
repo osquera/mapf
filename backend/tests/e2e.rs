@@ -382,6 +382,13 @@ async fn releases_new_levels() {
     let new_board = arena.get("/api/leaderboard?suite=empty").await;
     assert_eq!(new_board["version"], 2);
     assert_eq!(users(&new_board), ["ann", "eve", "u1", "u2"]);
+    // The others are listed with their last rank
+    let earlier: Vec<_> = new_board["earlier"].as_array().unwrap().iter().collect();
+    let summary = |e: &&Value| json!([e["username"], e["version"], e["rank"], e["levels"]]);
+    assert_eq!(
+        earlier.iter().map(summary).collect::<Vec<_>>(),
+        [json!(["u3", 1, 4, 30]), json!(["u4", 1, 5, 30]), json!(["u5", 1, 6, 30])]
+    );
     assert_eq!(arena.get("/api/leaderboard?suite=empty&version=1").await, old_board);
     let old_files = "SELECT COUNT(*) FROM solver_submissions WHERE version = 1 AND wasm IS NOT NULL";
     assert_eq!(arena.count(old_files).await, 0);

@@ -137,9 +137,9 @@ cargo build --release --target wasm32-wasip2</pre>
                 <input type="checkbox" disabled />
                 <span><strong>Large Map Optimization</strong>: Move map parsing (JS) to a worker thread to prevent UI freeze on large maps.</span>
             </div>
-            <div class="todo-item">
-                <input type="checkbox" disabled />
-                <span><strong>Persistent Leaderboard</strong>: Connect the "Leaderboard" page to a backend API/Database.</span>
+            <div class="todo-item done">
+                <input type="checkbox" checked disabled />
+                <span>Leaderboard & Solver Submission</span>
             </div>
         </div>
     </section>

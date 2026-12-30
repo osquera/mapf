@@ -63,8 +63,9 @@
 
 	main {
 		flex: 1;
+		box-sizing: border-box;
 		padding: 2rem;
-		max-width: 1200px;
+		max-width: calc(1200px + 4rem);
 		margin: 0 auto;
 		width: 100%;
 	}

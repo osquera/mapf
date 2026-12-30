@@ -576,7 +576,6 @@ impl Database {
         version: i32,
         suite: &Suite,
         sort: SortBy,
-        limit: i64,
     ) -> Result<Vec<SuiteEntry>, sqlx::Error> {
         let order = match sort {
             SortBy::Score => SCORE_ORDER,
@@ -588,7 +587,7 @@ impl Database {
                 SELECT DISTINCT ON (user_id, solver_name) * FROM entries
                 ORDER BY user_id, solver_name, {order}, submitted_at
             )
-            SELECT * FROM best_entries ORDER BY {order}, submitted_at LIMIT {limit}"
+            SELECT * FROM best_entries ORDER BY {order}, submitted_at"
         );
         bind_suite(sqlx::query_as(&sql), version, suite)
             .fetch_all(&self.pool)

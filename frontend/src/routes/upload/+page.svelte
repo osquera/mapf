@@ -1,82 +1,184 @@
 <script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+	import { backendClient, type SubmissionStatus, type Suite } from '$lib/api';
+	import { levelCount, suiteLabel } from '$lib/suites';
+
+	const POLL_MS = 2000;
+
+	let suites: Suite[] = $state([]);
+	let suiteName = $state('all');
 	let file: File | null = $state(null);
-	let uploading = $state(false);
+	let solverName = $state('');
+	let apiKey = $state('');
+
+	let username = $state('');
+	let email = $state('');
+	let newApiKey: string | null = $state(null);
+
+	let busy = $state(false);
 	let error: string | null = $state(null);
-	let success = $state(false);
+	let submission = $state<SubmissionStatus | null>(null);
+	let pollTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
+
+	const failures = $derived(
+		submission?.results.filter((r) => !r.valid && !r.error_message?.startsWith('Skipped')) ?? []
+	);
+
+	onMount(async () => {
+		try {
+			suites = await backendClient.getSuites();
+		} catch {
+			error = 'The backend is not available, so solvers cannot be submitted right now.';
+		}
+	});
+
+	onDestroy(() => {
+		destroyed = true;
+		clearTimeout(pollTimer);
+	});
 
 	function handleFileSelect(event: Event) {
 		const input = event.target as HTMLInputElement;
 		file = input.files?.[0] ?? null;
+		if (file && !solverName) solverName = file.name.replace(/\.wasm$/, '');
 		error = null;
-		success = false;
 	}
 
-	async function handleUpload() {
-		if (!file) {
-			error = 'Please select a .wasm file';
-			return;
-		}
-
-		if (!file.name.endsWith('.wasm')) {
-			error = 'Only .wasm files are accepted';
-			return;
-		}
-
-		uploading = true;
+	/** Run an action, showing its error if it fails */
+	async function attempt(action: () => Promise<void>) {
+		busy = true;
 		error = null;
-
 		try {
-			// TODO: Implement actual upload and browser smoke test
-			// For now, just simulate
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-			success = true;
+			await action();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Upload failed';
+			error = e instanceof Error ? e.message : String(e);
 		} finally {
-			uploading = false;
+			busy = false;
+		}
+	}
+
+	function handleRegister(event: SubmitEvent) {
+		event.preventDefault();
+		return attempt(async () => {
+			const result = await backendClient.register({ username, email, key_name: 'web' });
+			newApiKey = result.api_key;
+			apiKey = result.api_key;
+		});
+	}
+
+	function handleSubmit(event: SubmitEvent) {
+		event.preventDefault();
+		return attempt(async () => {
+			if (!file) return;
+			const wasmBytes = new Uint8Array(await file.arrayBuffer());
+			backendClient.setApiKey(apiKey.trim());
+			const { submission_id } = await backendClient.submit({
+				solver_name: solverName,
+				suite: suiteName,
+				wasmBytes
+			});
+			clearTimeout(pollTimer);
+			await poll(submission_id);
+		});
+	}
+
+	async function poll(id: string) {
+		try {
+			submission = await backendClient.getSubmission(id);
+		} catch (e) {
+			// The submission is safely queued, so keep trying
+			console.warn('Failed to fetch submission progress', e);
+		}
+		if (!submission?.completed && !destroyed) {
+			pollTimer = setTimeout(() => poll(id), POLL_MS);
 		}
 	}
 </script>
 
 <h1>📤 Upload Solver</h1>
-<p>Upload your WASM solver to benchmark it against the standard maps.</p>
+<p>
+	Submit your WASM solver to the <a href="/leaderboard">leaderboard</a>. It is run on every level of
+	the group you pick, so it has to work well in general. To try it on a single map first, use the
+	<a href="/arena">arena</a>.
+</p>
 
-<div class="upload-area">
-	<h2>1. Select your solver</h2>
+{#if error}
+	<div class="error">{error}</div>
+{/if}
+
+<form class="upload-area" onsubmit={handleSubmit}>
+	<h2>Submit</h2>
+	<label>
+		Solver (.wasm)
+		<input type="file" accept=".wasm" onchange={handleFileSelect} required />
+	</label>
+	<label>
+		Solver name
+		<input type="text" bind:value={solverName} maxlength="255" required />
+	</label>
+	<label>
+		Levels
+		<select bind:value={suiteName} disabled={suites.length === 0}>
+			{#each suites as suite}
+				<option value={suite.name}>{suiteLabel(suite.name)} ({levelCount(suite)} levels)</option>
+			{/each}
+		</select>
+	</label>
 	<p class="hint">
-		Your solver must be compiled to WebAssembly (.wasm) and implement the
-		<a href="https://github.com/osquera/mapf/blob/main/solvers/wit/mapf-solver.wit"
-			>solver interface</a
-		>.
+		Solvers submitted to all maps are also ranked in every group.
 	</p>
+	<label>
+		API key
+		<input type="password" bind:value={apiKey} autocomplete="off" required />
+	</label>
+	<button type="submit" disabled={busy || !file || suites.length === 0}>
+		{busy ? 'Submitting...' : 'Submit solver'}
+	</button>
+</form>
 
-	<div class="file-input">
-		<input type="file" accept=".wasm" onchange={handleFileSelect} />
-		{#if file}
-			<span class="file-name">{file.name} ({(file.size / 1024).toFixed(1)} KB)</span>
+{#if submission}
+	<div class="upload-area" data-testid="progress">
+		<h2>{submission.solver_name}</h2>
+		<progress value={submission.levels_done} max={submission.levels}></progress>
+		<p>
+			{submission.levels_done} of {submission.levels} levels run, {submission.levels_solved} solved.
+			{#if submission.completed}
+				✅ Done, see the <a href="/leaderboard">leaderboard</a>.
+			{:else}
+				⏳ This continues if you leave the page.
+			{/if}
+		</p>
+		{#if failures.length > 0}
+			<details>
+				<summary>Failed levels ({failures.length})</summary>
+				<ul>
+					{#each failures as f}
+						<li>{f.scenario_id}, {f.num_agents} agents: {f.error_message}</li>
+					{/each}
+				</ul>
+			</details>
 		{/if}
 	</div>
+{/if}
 
-	<h2>2. Run smoke test</h2>
-	<p class="hint">
-		We'll run your solver on a small map in your browser to verify it works before server
-		verification.
-	</p>
-
-	<button onclick={handleUpload} disabled={!file || uploading}>
-		{uploading ? 'Testing...' : 'Upload & Test'}
-	</button>
-
-	{#if error}
-		<div class="error">{error}</div>
-	{/if}
-
-	{#if success}
+<form class="upload-area" onsubmit={handleRegister}>
+	<h2>No API key yet?</h2>
+	<label>
+		Username (shown on the leaderboard)
+		<input type="text" bind:value={username} maxlength="255" required />
+	</label>
+	<label>
+		Email
+		<input type="email" bind:value={email} maxlength="255" required />
+	</label>
+	<button type="submit" disabled={busy}>Create API key</button>
+	{#if newApiKey}
 		<div class="success">
-			✅ Smoke test passed! Your solver has been queued for server verification.
+			Your API key is <code>{newApiKey}</code>. Save it now, it won't be shown again.
 		</div>
 	{/if}
-</div>
+</form>
 
 <div class="requirements">
 	<h2>Solver Requirements</h2>
@@ -115,23 +217,28 @@
 		margin-bottom: 1rem;
 	}
 
-	.file-input {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		margin-bottom: 1.5rem;
+	label {
+		display: block;
+		margin-bottom: 1rem;
 	}
 
-	input[type='file'] {
+	input,
+	select {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 28rem;
+		margin-top: 0.25rem;
 		background: #2a2a4a;
 		border: 1px solid #3a3a5a;
 		border-radius: 4px;
 		padding: 0.5rem;
 		color: #eee;
+		font: inherit;
 	}
 
-	.file-name {
-		color: #4fc3f7;
+	progress {
+		width: 100%;
 	}
 
 	button {
