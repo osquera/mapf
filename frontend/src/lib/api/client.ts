@@ -1,5 +1,6 @@
 // API client for backend server verification
-import type { Coordinate, GridMap, Solution, ValidationError } from '../types';
+import type { Coordinate, Solution } from '../types';
+import type { ValidationError } from '../validation';
 
 export interface VerifyRequest {
 	wasmBytes: Uint8Array;
@@ -70,6 +71,25 @@ export interface RegisterResponse {
 	message: string;
 }
 
+/** Largest solver the backend accepts by default (MAX_WASM_SIZE_MB) */
+export const MAX_WASM_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Build a solver upload: the WASM as a binary file part, everything else as JSON.
+ * The Content-Type header must be left to fetch, which adds the part boundary.
+ */
+function buildUpload({ wasmBytes, ...request }: VerifyRequest | SubmitRequest): FormData {
+	if (wasmBytes.byteLength > MAX_WASM_BYTES) {
+		const sizeMb = (wasmBytes.byteLength / 1024 / 1024).toFixed(1);
+		throw new Error(`WASM file too large: ${sizeMb} MB (max: 10 MB)`);
+	}
+
+	const form = new FormData();
+	form.append('request', JSON.stringify(request));
+	form.append('wasm', new Blob([wasmBytes as BlobPart]), 'solver.wasm');
+	return form;
+}
+
 export class BackendClient {
 	private baseUrl: string;
 	private apiKey: string | null;
@@ -89,15 +109,7 @@ export class BackendClient {
 	async verify(request: VerifyRequest): Promise<VerifyResponse> {
 		const response = await fetch(`${this.baseUrl}/api/verify`, {
 			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json'
-			},
-			body: JSON.stringify({
-				wasmBytes: Array.from(request.wasmBytes),
-				map: request.map,
-				starts: request.starts,
-				goals: request.goals
-			})
+			body: buildUpload(request)
 		});
 
 		if (!response.ok) {
@@ -119,18 +131,9 @@ export class BackendClient {
 		const response = await fetch(`${this.baseUrl}/api/submit`, {
 			method: 'POST',
 			headers: {
-				'Content-Type': 'application/json',
 				Authorization: `Bearer ${this.apiKey}`
 			},
-			body: JSON.stringify({
-				solver_name: request.solver_name,
-				map_name: request.map_name,
-				scenario_id: request.scenario_id,
-				wasmBytes: Array.from(request.wasmBytes),
-				map: request.map,
-				starts: request.starts,
-				goals: request.goals
-			})
+			body: buildUpload(request)
 		});
 
 		if (!response.ok) {

@@ -1,8 +1,13 @@
 use axum::{
-    extract::{Multipart, State},
+    body::Bytes,
+    extract::{
+        multipart::{Multipart, MultipartError},
+        State,
+    },
+    http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -16,8 +21,6 @@ use super::AppState;
 
 #[derive(Debug, Deserialize)]
 pub struct VerifyRequest {
-    #[serde(rename = "wasmBytes")]
-    pub wasm_bytes: Vec<u8>,
     pub map: MapData,
     pub starts: Vec<Coordinate>,
     pub goals: Vec<Coordinate>,
@@ -52,8 +55,6 @@ pub struct SubmitRequest {
     pub solver_name: String,
     pub map_name: String,
     pub scenario_id: String,
-    #[serde(rename = "wasmBytes")]
-    pub wasm_bytes: Vec<u8>,
     pub map: MapData,
     pub starts: Vec<Coordinate>,
     pub goals: Vec<Coordinate>,
@@ -64,6 +65,48 @@ pub struct SubmitResponse {
     pub submission_id: String,
     pub verification_id: String,
     pub message: String,
+}
+
+/// Read a solver upload: a `wasm` file part and a `request` part holding JSON.
+async fn read_upload<T: DeserializeOwned>(
+    mut multipart: Multipart,
+    max_wasm_bytes: usize,
+) -> Result<(Bytes, T)> {
+    let mut wasm = None;
+    let mut request = None;
+
+    while let Some(field) = multipart.next_field().await.map_err(multipart_error)? {
+        match field.name() {
+            Some("wasm") => wasm = Some(field.bytes().await.map_err(multipart_error)?),
+            Some("request") => request = Some(field.bytes().await.map_err(multipart_error)?),
+            _ => {}
+        }
+    }
+
+    let missing = |name| AppError::BadRequest(format!("Missing '{}' part in upload", name));
+    let wasm = wasm.ok_or_else(|| missing("wasm"))?;
+    let request = request.ok_or_else(|| missing("request"))?;
+
+    if wasm.len() > max_wasm_bytes {
+        return Err(AppError::PayloadTooLarge(format!(
+            "WASM file too large: {} bytes (max: {} bytes)",
+            wasm.len(),
+            max_wasm_bytes
+        )));
+    }
+
+    let request = serde_json::from_slice(&request)
+        .map_err(|e| AppError::BadRequest(format!("Invalid 'request' JSON: {}", e)))?;
+
+    Ok((wasm, request))
+}
+
+fn multipart_error(e: MultipartError) -> AppError {
+    if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        AppError::PayloadTooLarge("Upload too large".to_string())
+    } else {
+        AppError::BadRequest(format!("Invalid upload: {}", e.body_text()))
+    }
 }
 
 /// Check that the map and agents are well-formed, so a malformed request is
@@ -96,18 +139,10 @@ fn parse_problem(map: MapData, starts: &[Coordinate], goals: &[Coordinate]) -> R
 /// Verify a WASM solver without storing results (open endpoint for testing)
 pub async fn verify(
     State(state): State<AppState>,
-    Json(req): Json<VerifyRequest>,
+    multipart: Multipart,
 ) -> Result<Json<VerifyResponse>> {
-    // Validate WASM size
-    let max_size = state.config.max_wasm_size_mb * 1024 * 1024;
-    if req.wasm_bytes.len() > max_size {
-        return Err(AppError::BadRequest(format!(
-            "WASM file too large: {} bytes (max: {} MB)",
-            req.wasm_bytes.len(),
-            state.config.max_wasm_size_mb
-        )));
-    }
-
+    let (wasm_bytes, req): (_, VerifyRequest) =
+        read_upload(multipart, state.config.max_wasm_bytes()).await?;
     let grid_map = parse_problem(req.map, &req.starts, &req.goals)?;
 
     // Create executor
@@ -120,7 +155,7 @@ pub async fn verify(
 
     // Execute solver
     let solver_result = executor
-        .execute(&req.wasm_bytes, &grid_map, &req.starts, &req.goals)
+        .execute(&wasm_bytes, &grid_map, &req.starts, &req.goals)
         .await
         .map_err(|e| AppError::WasmExecution(format!("Execution failed: {}", e)))?;
 
@@ -181,8 +216,11 @@ pub async fn verify(
 pub async fn submit(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
-    Json(req): Json<SubmitRequest>,
+    multipart: Multipart,
 ) -> Result<Json<SubmitResponse>> {
+    let (wasm_bytes, req): (_, SubmitRequest) =
+        read_upload(multipart, state.config.max_wasm_bytes()).await?;
+
     // Validate inputs
     if req.solver_name.is_empty() || req.map_name.is_empty() || req.scenario_id.is_empty() {
         return Err(AppError::BadRequest(
@@ -194,7 +232,7 @@ pub async fn submit(
 
     // Hash WASM for deduplication
     let mut hasher = Sha256::new();
-    hasher.update(&req.wasm_bytes);
+    hasher.update(&wasm_bytes);
     let wasm_hash = format!("{:x}", hasher.finalize());
 
     // Create submission record
@@ -212,7 +250,7 @@ pub async fn submit(
     .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
 
     let solver_result = executor
-        .execute(&req.wasm_bytes, &grid_map, &req.starts, &req.goals)
+        .execute(&wasm_bytes, &grid_map, &req.starts, &req.goals)
         .await
         .map_err(|e| AppError::WasmExecution(format!("Execution failed: {}", e)))?;
 
@@ -284,6 +322,59 @@ pub async fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{body::Body, extract::FromRequest, http::Request};
+
+    const PROBLEM: &str = r#"{"map":{"width":1,"height":1,"tiles":[1]},
+        "starts":[{"x":0,"y":0}],"goals":[{"x":0,"y":0}]}"#;
+
+    /// Build a multipart body from (name, content) parts and read it back.
+    async fn upload(parts: &[(&str, &[u8])]) -> Result<(Bytes, VerifyRequest)> {
+        let mut body = Vec::new();
+        for (name, content) in parts {
+            body.extend_from_slice(
+                format!("--X\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n")
+                    .as_bytes(),
+            );
+            body.extend_from_slice(content);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(b"--X--\r\n");
+
+        let request = Request::builder()
+            .method("POST")
+            .header("content-type", "multipart/form-data; boundary=X")
+            .body(Body::from(body))
+            .unwrap();
+        let multipart = Multipart::from_request(request, &()).await.unwrap();
+        read_upload(multipart, 8).await
+    }
+
+    #[tokio::test]
+    async fn reads_binary_upload() {
+        let wasm = b"\0asm\r\n\xff\0"; // exactly the 8-byte limit
+        let (bytes, req) = upload(&[("request", PROBLEM.as_bytes()), ("wasm", wasm)])
+            .await
+            .unwrap();
+        assert_eq!(&bytes[..], wasm);
+        assert_eq!(req.map.width, 1);
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_wasm() {
+        let result = upload(&[("wasm", &[0; 9]), ("request", PROBLEM.as_bytes())]).await;
+        assert!(matches!(result, Err(AppError::PayloadTooLarge(_))));
+    }
+
+    #[tokio::test]
+    async fn rejects_incomplete_or_invalid_upload() {
+        for parts in [
+            &[("wasm", &b"x"[..])][..],
+            &[("request", PROBLEM.as_bytes())],
+            &[("wasm", b"x"), ("request", b"{}")],
+        ] {
+            assert!(matches!(upload(parts).await, Err(AppError::BadRequest(_))));
+        }
+    }
 
     fn parse(tiles: usize, starts: usize, goals: usize) -> Result<GridMap> {
         let map = MapData {

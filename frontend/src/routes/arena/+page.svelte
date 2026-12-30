@@ -319,7 +319,10 @@ map
 			console.log('Backend verification result:', result);
 		} catch (e) {
 			console.error('Backend verification failed:', e);
-			// Don't set error state - backend verification is optional
+			// Optional for the built-in solver, but a custom solver has no other result
+			if (solverMode === 'custom') {
+				error = `Backend verification failed: ${e instanceof Error ? e.message : String(e)}`;
+			}
 		} finally {
 			verifyingOnBackend = false;
 		}

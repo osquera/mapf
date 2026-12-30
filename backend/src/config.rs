@@ -12,7 +12,20 @@ pub struct Config {
     pub solver_memory_mb: usize,
 }
 
+/// Room for the JSON part of a solver upload. The largest benchmark map
+/// (orz900d, ~1M tiles) takes about 2 MB.
+const MAX_REQUEST_JSON_BYTES: usize = 4 * 1024 * 1024;
+
 impl Config {
+    pub fn max_wasm_bytes(&self) -> usize {
+        self.max_wasm_size_mb * 1024 * 1024
+    }
+
+    /// Body limit for the upload endpoints: the WASM file plus its JSON part.
+    pub fn max_upload_bytes(&self) -> usize {
+        self.max_wasm_bytes() + MAX_REQUEST_JSON_BYTES
+    }
+
     pub fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
             database_url: env::var("DATABASE_URL")?,

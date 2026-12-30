@@ -117,6 +117,9 @@ server {
     listen 80;
     server_name api.mapf.dev;  # Change to your domain
 
+    # Solver uploads: MAX_WASM_SIZE_MB plus 4 MB for the map (nginx defaults to 1 MB)
+    client_max_body_size 14m;
+
     location / {
         proxy_pass http://localhost:3000;
         proxy_http_version 1.1;

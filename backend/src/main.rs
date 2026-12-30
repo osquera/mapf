@@ -1,4 +1,5 @@
 use axum::{
+    extract::DefaultBodyLimit,
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderValue, Method,
@@ -58,6 +59,9 @@ async fn main() -> anyhow::Result<()> {
         .allow_methods([Method::GET, Method::POST])
         .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
 
+    // Only the solver endpoints accept large bodies
+    let upload_limit = DefaultBodyLimit::max(config.max_upload_bytes());
+
     // Build application state
     let state = api::AppState::new(config.clone(), db);
 
@@ -65,8 +69,14 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/health", get(health_check))
         .route("/api/auth/register", post(api::auth::register))
-        .route("/api/verify", post(api::solver::verify))
-        .route("/api/submit", post(api::solver::submit))
+        .route(
+            "/api/verify",
+            post(api::solver::verify).layer(upload_limit.clone()),
+        )
+        .route(
+            "/api/submit",
+            post(api::solver::submit).layer(upload_limit),
+        )
         .route("/api/leaderboard", get(api::leaderboard::list))
         .layer(TraceLayer::new_for_http())
         .layer(cors)

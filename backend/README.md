@@ -47,7 +47,7 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 ### Public Endpoints
 
 - **POST /api/verify** - Verify a WASM solver without storing (testing)
-  - Body: `{ wasmBytes: Uint8Array, map: MapData, starts: Coordinate[], goals: Coordinate[] }`
+  - Body: [solver upload](#solver-uploads) with `{ map: MapData, starts: Coordinate[], goals: Coordinate[] }`
   - Returns: Validation result with stats
 
 - **GET /api/leaderboard** - Get leaderboard entries
@@ -62,8 +62,24 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 
 - **POST /api/submit** - Submit verified solver to leaderboard
   - Header: `Authorization: Bearer <api_key>`
-  - Body: `{ solver_name: string, map_name: string, scenario_id: string, wasmBytes: Uint8Array, map: MapData, starts: Coordinate[], goals: Coordinate[] }`
+  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, map_name: string, scenario_id: string, map: MapData, starts: Coordinate[], goals: Coordinate[] }`
   - Returns: Submission ID and verification ID
+
+### Solver uploads
+
+`/api/verify` and `/api/submit` take `multipart/form-data` with two parts:
+
+- `wasm`: the solver component as a binary file, at most `MAX_WASM_SIZE_MB` (default 10)
+- `request`: the remaining fields as JSON
+
+```bash
+curl http://localhost:3000/api/verify \
+  -F wasm=@solver.wasm \
+  -F 'request={"map":{"width":2,"height":1,"tiles":[1,1]},"starts":[{"x":0,"y":0}],"goals":[{"x":1,"y":0}]}'
+```
+
+If you raise `MAX_WASM_SIZE_MB`, also raise `MAX_WASM_BYTES` in
+`frontend/src/lib/api/client.ts` and `client_max_body_size` in nginx.
 
 ## Docker Deployment
 
