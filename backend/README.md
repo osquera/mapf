@@ -110,7 +110,8 @@ Levels come in versions, and scores from different versions are never compared. 
 add levels:
 
 1. Add a version to `VERSIONS` in `src/suites.rs`. Never change one that has been
-   released. The files of new maps go in `maps/mapf-map`.
+   released. The files of new maps go in `maps/mapf-map`. If a map has no multi-agent
+   scenarios, `solvers/mapf-core/examples/generate_scenarios.rs` makes them.
 2. Deploy. Nothing changes for users yet.
 3. Run `mapf-server release-levels` with the server's settings.
 

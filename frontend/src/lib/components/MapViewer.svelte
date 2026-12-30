@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import type { Coordinate, Path } from '$lib/types';
 
 	interface Props {
@@ -13,7 +13,16 @@
 
 	let { width, height, tiles, cellSize = 16, paths = [], agents = [] }: Props = $props();
 
+	/** Browsers can't show a canvas of more than about 16,000 pixels, and it takes a lot of memory */
+	const MAX_CANVAS = 4096;
+	const cell = $derived(
+		Math.max(1, Math.min(cellSize, Math.floor(MAX_CANVAS / Math.max(width, height))))
+	);
+	/** Size of agents and goals, which have to stay visible on large maps */
+	const marker = $derived(cell < 16 ? 24 : cell);
+
 	let canvas: HTMLCanvasElement;
+	let background: HTMLCanvasElement;
 	let currentStep = $state(0);
 	let isPlaying = $state(false);
 	let animationFrame: number;
@@ -68,32 +77,32 @@
 		}
 	}
 
+	/** Draw the map once, since large ones are too slow to draw for every frame */
+	function drawTiles() {
+		const image = document.createElement('canvas');
+		image.width = width * cell;
+		image.height = height * cell;
+		const ctx = image.getContext('2d');
+		if (!ctx) return image;
+
+		ctx.fillStyle = COLORS.blocked;
+		ctx.fillRect(0, 0, image.width, image.height);
+		ctx.fillStyle = COLORS.passable;
+		ctx.strokeStyle = COLORS.grid;
+		for (let y = 0; y < height; y++) {
+			for (let x = 0; x < width; x++) {
+				if (tiles[y * width + x] === 1) ctx.fillRect(x * cell, y * cell, cell, cell);
+				if (cell >= 8) ctx.strokeRect(x * cell, y * cell, cell, cell);
+			}
+		}
+		return image;
+	}
+
 	function draw() {
 		const ctx = canvas?.getContext('2d');
 		if (!ctx) return;
 
-		const canvasWidth = width * cellSize;
-		const canvasHeight = height * cellSize;
-
-		// Clear
-		ctx.fillStyle = COLORS.blocked;
-		ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-		// Draw tiles
-		for (let y = 0; y < height; y++) {
-			for (let x = 0; x < width; x++) {
-				const idx = y * width + x;
-				const isPassable = tiles[idx] === 1;
-
-				ctx.fillStyle = isPassable ? COLORS.passable : COLORS.blocked;
-				ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
-
-				// Grid lines
-				ctx.strokeStyle = COLORS.grid;
-				ctx.lineWidth = 1;
-				ctx.strokeRect(x * cellSize, y * cellSize, cellSize, cellSize);
-			}
-		}
+		ctx.drawImage(background, 0, 0);
 
 		// Draw goals
 		agents.forEach((agent, i) => {
@@ -101,10 +110,10 @@
 			ctx.fillStyle = COLORS.goal;
 			ctx.beginPath();
 			ctx.rect(
-				agent.goal.x * cellSize + cellSize / 4,
-				agent.goal.y * cellSize + cellSize / 4,
-				cellSize / 2,
-				cellSize / 2
+				(agent.goal.x + 0.5) * cell - marker / 4,
+				(agent.goal.y + 0.5) * cell - marker / 4,
+				marker / 2,
+				marker / 2
 			);
 			ctx.fill();
             
@@ -113,9 +122,9 @@
                 ctx.fillStyle = COLORS.start;
                 ctx.beginPath();
                 ctx.arc(
-                    agent.start.x * cellSize + cellSize / 2,
-                    agent.start.y * cellSize + cellSize / 2,
-                    cellSize / 3,
+                    agent.start.x * cell + cell / 2,
+                    agent.start.y * cell + cell / 2,
+                    marker / 3,
                     0,
                     Math.PI * 2
                 );
@@ -131,13 +140,13 @@
 			ctx.globalAlpha = 0.3; // Faint
 			ctx.beginPath();
 			ctx.moveTo(
-				path.steps[0].x * cellSize + cellSize / 2,
-				path.steps[0].y * cellSize + cellSize / 2
+				path.steps[0].x * cell + cell / 2,
+				path.steps[0].y * cell + cell / 2
 			);
 			for (let j = 1; j < path.steps.length; j++) {
 				ctx.lineTo(
-					path.steps[j].x * cellSize + cellSize / 2,
-					path.steps[j].y * cellSize + cellSize / 2
+					path.steps[j].x * cell + cell / 2,
+					path.steps[j].y * cell + cell / 2
 				);
 			}
 			ctx.stroke();
@@ -163,9 +172,9 @@
 				ctx.fillStyle = color;
 				ctx.beginPath();
 				ctx.arc(
-					x * cellSize + cellSize / 2,
-					y * cellSize + cellSize / 2,
-					cellSize / 2.5,
+					x * cell + cell / 2,
+					y * cell + cell / 2,
+					marker / 2.5,
 					0,
 					Math.PI * 2
 				);
@@ -178,16 +187,17 @@
                 
                 // Agent ID
                 ctx.fillStyle = '#000';
-                ctx.font = `${cellSize/2}px sans-serif`;
+                ctx.font = `${marker / 2}px sans-serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText((i+1).toString(), x * cellSize + cellSize / 2, y * cellSize + cellSize / 2);
+                ctx.fillText((i+1).toString(), x * cell + cell / 2, y * cell + cell / 2);
 			});
 		}
 	}
 
-	onMount(() => {
-		draw();
+	// Before the effect that draws it
+	$effect(() => {
+		background = drawTiles();
 	});
     
     onDestroy(() => {
@@ -199,6 +209,7 @@
 	$effect(() => {
 		// Redraw when props or state change
 		tiles;
+		cell;
 		paths;
 		agents;
 		currentStep;
@@ -217,7 +228,7 @@
 
 <div class="map-viewer-container">
 	<div class="canvas-wrapper">
-		<canvas bind:this={canvas} width={width * cellSize} height={height * cellSize}></canvas>
+		<canvas bind:this={canvas} width={width * cell} height={height * cell}></canvas>
 	</div>
     
     {#if paths.length > 0}

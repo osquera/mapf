@@ -28,7 +28,8 @@ const VERSIONS: &[Version] = &[
             }
             "empty-48-48" | "maze-128-128-1" | "maze-128-128-2" | "maze-128-128-10"
             | "warehouse-20-40-10-2-2" | "Paris_1_256" | "brc202d" | "lak303d" | "orz900d"
-            | "w_woundedcoast" => &[10, 30, 90, 300, 1000],
+            | "w_woundedcoast" | "London_0_512" | "NewYork_0_512" | "AcrosstheCape"
+            | "GhostTown" => &[10, 30, 90, 300, 1000],
             _ => &[10, 30, 90, 300],
         },
     },
@@ -91,6 +92,10 @@ const GROUPS_V1: &[(&str, &[&str])] = &[
             "ost003d",
             "w_woundedcoast",
         ],
+    ),
+    (
+        "large",
+        &["London_0_512", "NewYork_0_512", "AcrosstheCape", "GhostTown"],
     ),
 ];
 
@@ -215,6 +220,6 @@ mod tests {
             let suites = serde_json::to_string(&list(v)).unwrap();
             format!("{:x}", Sha256::digest(suites))[..16].to_string()
         };
-        assert_eq!(digest(1), "7b9850062a5e1a96");
+        assert_eq!(digest(1), "113546520fdcad19");
     }
 }

@@ -1,7 +1,12 @@
 {
   "maps": [
+    "AcrosstheCape.map",
     "Berlin_1_256.map",
     "Boston_0_256.map",
+    "GhostTown.map",
+    "London_0_512.map",
+    "NewYork_0_512.map",
+    "Paris_1_256.map",
     "brc202d.map",
     "den312d.map",
     "den520d.map",
@@ -20,7 +25,6 @@
     "maze-32-32-4.map",
     "orz900d.map",
     "ost003d.map",
-    "Paris_1_256.map",
     "random-32-32-10.map",
     "random-32-32-20.map",
     "random-64-64-10.map",
@@ -28,13 +32,17 @@
     "room-32-32-4.map",
     "room-64-64-16.map",
     "room-64-64-8.map",
+    "w_woundedcoast.map",
     "warehouse-10-20-10-2-1.map",
     "warehouse-10-20-10-2-2.map",
     "warehouse-20-40-10-2-1.map",
-    "warehouse-20-40-10-2-2.map",
-    "w_woundedcoast.map"
+    "warehouse-20-40-10-2-2.map"
   ],
   "scenarios": {
+    "AcrosstheCape.map": [
+      "scen-even/AcrosstheCape-even-1.scen",
+      "scen-even/AcrosstheCape-even-2.scen"
+    ],
     "Berlin_1_256.map": [
       "scen-even/Berlin_1_256-even-1.scen",
       "scen-even/Berlin_1_256-even-10.scen",
@@ -88,6 +96,45 @@
       "scen-even/Boston_0_256-even-7.scen",
       "scen-even/Boston_0_256-even-8.scen",
       "scen-even/Boston_0_256-even-9.scen"
+    ],
+    "GhostTown.map": [
+      "scen-even/GhostTown-even-1.scen",
+      "scen-even/GhostTown-even-2.scen"
+    ],
+    "London_0_512.map": [
+      "scen-even/London_0_512-even-1.scen",
+      "scen-even/London_0_512-even-2.scen"
+    ],
+    "NewYork_0_512.map": [
+      "scen-even/NewYork_0_512-even-1.scen",
+      "scen-even/NewYork_0_512-even-2.scen"
+    ],
+    "Paris_1_256.map": [
+      "scen-even/Paris_1_256-even-1.scen",
+      "scen-even/Paris_1_256-even-10.scen",
+      "scen-even/Paris_1_256-even-11.scen",
+      "scen-even/Paris_1_256-even-12.scen",
+      "scen-even/Paris_1_256-even-13.scen",
+      "scen-even/Paris_1_256-even-14.scen",
+      "scen-even/Paris_1_256-even-15.scen",
+      "scen-even/Paris_1_256-even-16.scen",
+      "scen-even/Paris_1_256-even-17.scen",
+      "scen-even/Paris_1_256-even-18.scen",
+      "scen-even/Paris_1_256-even-19.scen",
+      "scen-even/Paris_1_256-even-2.scen",
+      "scen-even/Paris_1_256-even-20.scen",
+      "scen-even/Paris_1_256-even-21.scen",
+      "scen-even/Paris_1_256-even-22.scen",
+      "scen-even/Paris_1_256-even-23.scen",
+      "scen-even/Paris_1_256-even-24.scen",
+      "scen-even/Paris_1_256-even-25.scen",
+      "scen-even/Paris_1_256-even-3.scen",
+      "scen-even/Paris_1_256-even-4.scen",
+      "scen-even/Paris_1_256-even-5.scen",
+      "scen-even/Paris_1_256-even-6.scen",
+      "scen-even/Paris_1_256-even-7.scen",
+      "scen-even/Paris_1_256-even-8.scen",
+      "scen-even/Paris_1_256-even-9.scen"
     ],
     "brc202d.map": [
       "scen-even/brc202d-even-1.scen",
@@ -575,33 +622,6 @@
       "scen-even/ost003d-even-8.scen",
       "scen-even/ost003d-even-9.scen"
     ],
-    "Paris_1_256.map": [
-      "scen-even/Paris_1_256-even-1.scen",
-      "scen-even/Paris_1_256-even-10.scen",
-      "scen-even/Paris_1_256-even-11.scen",
-      "scen-even/Paris_1_256-even-12.scen",
-      "scen-even/Paris_1_256-even-13.scen",
-      "scen-even/Paris_1_256-even-14.scen",
-      "scen-even/Paris_1_256-even-15.scen",
-      "scen-even/Paris_1_256-even-16.scen",
-      "scen-even/Paris_1_256-even-17.scen",
-      "scen-even/Paris_1_256-even-18.scen",
-      "scen-even/Paris_1_256-even-19.scen",
-      "scen-even/Paris_1_256-even-2.scen",
-      "scen-even/Paris_1_256-even-20.scen",
-      "scen-even/Paris_1_256-even-21.scen",
-      "scen-even/Paris_1_256-even-22.scen",
-      "scen-even/Paris_1_256-even-23.scen",
-      "scen-even/Paris_1_256-even-24.scen",
-      "scen-even/Paris_1_256-even-25.scen",
-      "scen-even/Paris_1_256-even-3.scen",
-      "scen-even/Paris_1_256-even-4.scen",
-      "scen-even/Paris_1_256-even-5.scen",
-      "scen-even/Paris_1_256-even-6.scen",
-      "scen-even/Paris_1_256-even-7.scen",
-      "scen-even/Paris_1_256-even-8.scen",
-      "scen-even/Paris_1_256-even-9.scen"
-    ],
     "random-32-32-10.map": [
       "scen-even/random-32-32-10-even-1.scen",
       "scen-even/random-32-32-10-even-10.scen",
@@ -791,6 +811,33 @@
       "scen-even/room-64-64-8-even-8.scen",
       "scen-even/room-64-64-8-even-9.scen"
     ],
+    "w_woundedcoast.map": [
+      "scen-even/w_woundedcoast-even-1.scen",
+      "scen-even/w_woundedcoast-even-10.scen",
+      "scen-even/w_woundedcoast-even-11.scen",
+      "scen-even/w_woundedcoast-even-12.scen",
+      "scen-even/w_woundedcoast-even-13.scen",
+      "scen-even/w_woundedcoast-even-14.scen",
+      "scen-even/w_woundedcoast-even-15.scen",
+      "scen-even/w_woundedcoast-even-16.scen",
+      "scen-even/w_woundedcoast-even-17.scen",
+      "scen-even/w_woundedcoast-even-18.scen",
+      "scen-even/w_woundedcoast-even-19.scen",
+      "scen-even/w_woundedcoast-even-2.scen",
+      "scen-even/w_woundedcoast-even-20.scen",
+      "scen-even/w_woundedcoast-even-21.scen",
+      "scen-even/w_woundedcoast-even-22.scen",
+      "scen-even/w_woundedcoast-even-23.scen",
+      "scen-even/w_woundedcoast-even-24.scen",
+      "scen-even/w_woundedcoast-even-25.scen",
+      "scen-even/w_woundedcoast-even-3.scen",
+      "scen-even/w_woundedcoast-even-4.scen",
+      "scen-even/w_woundedcoast-even-5.scen",
+      "scen-even/w_woundedcoast-even-6.scen",
+      "scen-even/w_woundedcoast-even-7.scen",
+      "scen-even/w_woundedcoast-even-8.scen",
+      "scen-even/w_woundedcoast-even-9.scen"
+    ],
     "warehouse-10-20-10-2-1.map": [
       "scen-even/warehouse-10-20-10-2-1-even-1.scen",
       "scen-even/warehouse-10-20-10-2-1-even-10.scen",
@@ -898,33 +945,6 @@
       "scen-even/warehouse-20-40-10-2-2-even-7.scen",
       "scen-even/warehouse-20-40-10-2-2-even-8.scen",
       "scen-even/warehouse-20-40-10-2-2-even-9.scen"
-    ],
-    "w_woundedcoast.map": [
-      "scen-even/w_woundedcoast-even-1.scen",
-      "scen-even/w_woundedcoast-even-10.scen",
-      "scen-even/w_woundedcoast-even-11.scen",
-      "scen-even/w_woundedcoast-even-12.scen",
-      "scen-even/w_woundedcoast-even-13.scen",
-      "scen-even/w_woundedcoast-even-14.scen",
-      "scen-even/w_woundedcoast-even-15.scen",
-      "scen-even/w_woundedcoast-even-16.scen",
-      "scen-even/w_woundedcoast-even-17.scen",
-      "scen-even/w_woundedcoast-even-18.scen",
-      "scen-even/w_woundedcoast-even-19.scen",
-      "scen-even/w_woundedcoast-even-2.scen",
-      "scen-even/w_woundedcoast-even-20.scen",
-      "scen-even/w_woundedcoast-even-21.scen",
-      "scen-even/w_woundedcoast-even-22.scen",
-      "scen-even/w_woundedcoast-even-23.scen",
-      "scen-even/w_woundedcoast-even-24.scen",
-      "scen-even/w_woundedcoast-even-25.scen",
-      "scen-even/w_woundedcoast-even-3.scen",
-      "scen-even/w_woundedcoast-even-4.scen",
-      "scen-even/w_woundedcoast-even-5.scen",
-      "scen-even/w_woundedcoast-even-6.scen",
-      "scen-even/w_woundedcoast-even-7.scen",
-      "scen-even/w_woundedcoast-even-8.scen",
-      "scen-even/w_woundedcoast-even-9.scen"
     ]
   }
 }
