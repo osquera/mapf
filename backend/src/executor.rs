@@ -46,10 +46,11 @@ pub struct WasmExecutor {
     engine: Engine,
     timeout: Duration,
     fuel_limit: u64,
+    memory_limit: usize,
 }
 
 impl WasmExecutor {
-    pub fn new(timeout_secs: u64, instruction_limit: u64) -> Result<Self> {
+    pub fn new(timeout_secs: u64, instruction_limit: u64, memory_mb: usize) -> Result<Self> {
         // Configure engine with fuel metering for instruction counting
         let mut config = Config::new();
         config.wasm_component_model(true);
@@ -63,6 +64,7 @@ impl WasmExecutor {
             engine,
             timeout: Duration::from_secs(timeout_secs),
             fuel_limit: instruction_limit,
+            memory_limit: memory_mb * 1024 * 1024,
         })
     }
 
@@ -81,7 +83,8 @@ impl WasmExecutor {
         let goals = to_wit_coordinates(goals).context("Invalid goal position")?;
 
         // Create store with fuel
-        let mut store = Store::new(&self.engine, ServerWasiState::new());
+        let mut store = Store::new(&self.engine, ServerWasiState::new(self.memory_limit));
+        store.limiter(|state| &mut state.limits);
         store.set_fuel(self.fuel_limit)?;
         store.fuel_async_yield_interval(Some(FUEL_YIELD_INTERVAL))?;
         store.set_epoch_deadline(1);
@@ -191,13 +194,23 @@ fn from_wit_solution(solution: wit::Solution) -> Solution {
 struct ServerWasiState {
     ctx: WasiCtx,
     table: ResourceTable,
+    limits: StoreLimits,
 }
 
 impl ServerWasiState {
-    fn new() -> Self {
+    fn new(memory_limit: usize) -> Self {
         Self {
-            ctx: WasiCtxBuilder::new().inherit_stdio().build(),
+            // No stdio, files, environment or network
+            ctx: WasiCtxBuilder::new().build(),
             table: ResourceTable::new(),
+            // The size limits are per memory and table, so cap their number too
+            limits: StoreLimitsBuilder::new()
+                .memory_size(memory_limit)
+                .memories(2)
+                .table_elements(100_000)
+                .tables(16)
+                .instances(32)
+                .build(),
         }
     }
 }
@@ -218,7 +231,7 @@ mod tests {
 
     #[test]
     fn test_executor_creation() {
-        let executor = WasmExecutor::new(30, 10_000_000_000);
+        let executor = WasmExecutor::new(30, 10_000_000_000, 64);
         assert!(executor.is_ok());
     }
 
@@ -241,7 +254,7 @@ mod tests {
 
     #[tokio::test]
     async fn runs_component_and_returns_paths() {
-        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
         let result = run(&executor, &[coord(1, 2), coord(3, 0)]).await.unwrap();
 
         assert_eq!(result.error, None);
@@ -257,7 +270,7 @@ mod tests {
 
     #[tokio::test]
     async fn instruction_count_is_deterministic() {
-        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
         let first = run(&executor, &[coord(1, 2)]).await.unwrap().stats;
         let second = run(&executor, &[coord(1, 2)]).await.unwrap().stats;
 
@@ -267,7 +280,7 @@ mod tests {
 
     #[tokio::test]
     async fn reports_instruction_limit() {
-        let executor = WasmExecutor::new(30, 1).unwrap();
+        let executor = WasmExecutor::new(30, 1, 64).unwrap();
         let result = run(&executor, &[coord(1, 2)]).await.unwrap();
 
         assert!(result.solution.is_none());
@@ -278,9 +291,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn enforces_memory_limit() {
+        // The test component needs more than 1 MB just to start
+        let executor = WasmExecutor::new(30, 1_000_000_000, 1).unwrap();
+        let error = run(&executor, &[coord(1, 2)]).await.unwrap_err();
+        assert!(format!("{error:#}").contains("memory"), "{error:#}");
+    }
+
+    #[tokio::test]
     async fn reports_timeout() {
         // The deadline passes while the component is still compiling
-        let executor = WasmExecutor::new(0, 1_000_000_000).unwrap();
+        let executor = WasmExecutor::new(0, 1_000_000_000, 64).unwrap();
         let result = run(&executor, &[coord(1, 2)]).await.unwrap();
 
         assert!(result.solution.is_none());
@@ -289,13 +310,13 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_negative_coordinates() {
-        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
         assert!(run(&executor, &[coord(-1, 0)]).await.is_err());
     }
 
     #[tokio::test]
     async fn rejects_component_without_solver_export() {
-        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
         // Header of a valid but empty component
         let empty = b"\0asm\x0d\0\x01\0";
         let map = GridMap {

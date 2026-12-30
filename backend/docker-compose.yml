@@ -35,6 +35,7 @@ services:
       MAX_WASM_SIZE_MB: 10
       SOLVER_TIMEOUT_SECS: 30
       SOLVER_INSTRUCTION_LIMIT: 10000000000
+      SOLVER_MEMORY_MB: 512
     ports:
       - "3000:3000"
     restart: unless-stopped

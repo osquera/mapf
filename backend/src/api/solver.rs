@@ -86,6 +86,7 @@ pub async fn verify(
     let executor = WasmExecutor::new(
         state.config.solver_timeout_secs,
         state.config.solver_instruction_limit,
+        state.config.solver_memory_mb,
     )
     .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
 
@@ -183,6 +184,7 @@ pub async fn submit(
     let executor = WasmExecutor::new(
         state.config.solver_timeout_secs,
         state.config.solver_instruction_limit,
+        state.config.solver_memory_mb,
     )
     .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
 
