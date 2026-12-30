@@ -35,7 +35,7 @@ describe('solver uploads', () => {
 
 	it('includes the API key and metadata when submitting', async () => {
 		const fetchMock = mockFetch();
-		const metadata = { solver_name: 's', map_name: 'm.map', scenario_id: 'm.scen', num_agents: 2 };
+		const metadata = { solver_name: 's', suite: 'all' };
 
 		await new BackendClient('http://backend', 'key').submit({
 			wasmBytes: new Uint8Array(1),

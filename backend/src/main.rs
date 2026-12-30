@@ -21,6 +21,8 @@ mod config;
 mod db;
 mod error;
 mod executor;
+mod scoring;
+mod suites;
 mod validation;
 mod worker;
 
@@ -99,7 +101,10 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
             post(api::solver::submit).layer(upload_limit),
         )
         .route("/api/jobs/:id", get(api::jobs::get))
-        .route("/api/leaderboard", get(api::leaderboard::list))
+        .route("/api/submissions/:id", get(api::submissions::get))
+        .route("/api/suites", get(api::leaderboard::suites))
+        .route("/api/leaderboard", get(api::leaderboard::suite))
+        .route("/api/leaderboard/level", get(api::leaderboard::level))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state);

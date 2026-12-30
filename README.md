@@ -89,11 +89,11 @@ task dev:backend      # Backend only (port 3000)
 ### Public
 - `GET /health` - Health check
 - `POST /api/verify` - Test WASM solver (no auth)
-- `GET /api/leaderboard?map_name=...&limit=100` - Get rankings
+- `GET /api/leaderboard?suite=all&sort=score` - Get rankings (see [backend/README.md](backend/README.md))
 
 ### Authenticated (requires `Authorization: Bearer <api_key>`)
 - `POST /api/auth/register` - Create user + API key
-- `POST /api/submit` - Submit solver to leaderboard
+- `POST /api/submit` - Submit solver to a suite of levels
 
 ## Database Setup
 

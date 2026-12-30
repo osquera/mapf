@@ -2,6 +2,7 @@ pub mod auth;
 pub mod jobs;
 pub mod leaderboard;
 pub mod solver;
+pub mod submissions;
 
 use crate::{config::Config, db::Database};
 

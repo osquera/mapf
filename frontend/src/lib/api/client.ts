@@ -28,20 +28,60 @@ export interface VerifyResponse {
 
 export interface SubmitRequest {
 	solver_name: string;
-	/** For example `empty-8-8.map`, as in `maps/index.json` */
-	map_name: string;
-	/** For example `scen-even/empty-8-8-even-1.scen` */
-	scenario_id: string;
-	/** The solver gets the first this many agents of the scenario */
-	num_agents: number;
+	/** Name of a suite from `getSuites` */
+	suite: string;
 	wasmBytes: Uint8Array;
 }
 
 export interface SubmitResponse {
 	submission_id: string;
-	/** Pass to `waitForJob` for the result */
-	job_id: string;
+	/** Number of levels the solver will be run on */
+	levels: number;
 }
+
+/** One scenario at increasing agent counts; each count is a level */
+export interface Ladder {
+	map_name: string;
+	scenario_id: string;
+	agent_counts: number[];
+}
+
+/** A group of levels that solvers are submitted to and ranked on */
+export interface Suite {
+	name: string;
+	ladders: Ladder[];
+}
+
+export interface LevelResult {
+	map_name: string;
+	scenario_id: string;
+	num_agents: number;
+	valid: boolean;
+	cost: number | null;
+	makespan: number | null;
+	instruction_count: number | null;
+	execution_time_ms: number;
+	error_message: string | null;
+	/** 0-100, and 0 if not solved */
+	score: number;
+	cost_score: number;
+	speed_score: number;
+	/** Null if the best possible cost isn't known */
+	optimal: boolean | null;
+}
+
+export interface SubmissionStatus {
+	solver_name: string;
+	suite: string;
+	completed: boolean;
+	levels: number;
+	levels_done: number;
+	levels_solved: number;
+	results: LevelResult[];
+}
+
+/** Rank by overall score, fewest actions or fewest instructions */
+export type SortBy = 'score' | 'cost' | 'speed';
 
 export interface JobStatus {
 	status: 'queued' | 'running' | 'done';
@@ -50,17 +90,35 @@ export interface JobStatus {
 	result: VerifyResponse | null;
 }
 
-export interface LeaderboardEntry {
+export interface SuiteEntry {
+	submission_id: string;
 	username: string;
 	solver_name: string;
-	map_name: string;
-	scenario_id: string;
-	num_agents: number;
-	cost: number | null;
-	makespan: number | null;
-	instruction_count: number | null;
-	execution_time_ms: number;
-	verified_at: string;
+	solved: number;
+	/** Levels solved with a cost known to be the lowest possible */
+	optimal: number;
+	/** Averages over all levels, 0-100 */
+	score: number;
+	cost_score: number;
+	speed_score: number;
+	submitted_at: string;
+}
+
+export interface SuiteLeaderboard {
+	levels: number;
+	entries: SuiteEntry[];
+}
+
+export interface LevelEntry {
+	submission_id: string;
+	username: string;
+	solver_name: string;
+	score: number;
+	optimal: boolean | null;
+	cost: number;
+	makespan: number;
+	instruction_count: number;
+	submitted_at: string;
 }
 
 export interface RegisterRequest {
@@ -143,7 +201,7 @@ export class BackendClient {
 	}
 
 	/**
-	 * Queue a solver to run on a ranked level (requires authentication)
+	 * Queue a solver to run on a whole suite (requires authentication)
 	 */
 	async submit(request: SubmitRequest): Promise<SubmitResponse> {
 		if (!this.apiKey) {
@@ -166,22 +224,31 @@ export class BackendClient {
 		return response.json();
 	}
 
-	/**
-	 * Get leaderboard entries
-	 */
-	async getLeaderboard(mapName?: string, limit: number = 100): Promise<LeaderboardEntry[]> {
-		const params = new URLSearchParams();
-		if (mapName) params.set('map_name', mapName);
-		params.set('limit', limit.toString());
+	/** Get the suites a solver can be submitted to */
+	async getSuites(): Promise<Suite[]> {
+		return this.get('/api/suites');
+	}
 
-		const response = await fetch(`${this.baseUrl}/api/leaderboard?${params}`);
+	/** Get the progress and per-level results of a submission */
+	async getSubmission(id: string): Promise<SubmissionStatus> {
+		return this.get(`/api/submissions/${id}`);
+	}
 
-		if (!response.ok) {
-			const error = await response.json();
-			throw new Error(error.error || 'Failed to fetch leaderboard');
-		}
+	/** Rank solvers over all levels of a suite */
+	async getLeaderboard(suite: string, sort: SortBy): Promise<SuiteLeaderboard> {
+		return this.get(`/api/leaderboard?${new URLSearchParams({ suite, sort })}`);
+	}
 
-		const data = await response.json();
+	/** Rank solvers on a single level */
+	async getLevelLeaderboard(
+		{ map_name, scenario_id }: Ladder,
+		numAgents: number,
+		sort: SortBy
+	): Promise<LevelEntry[]> {
+		const params = { map_name, scenario_id, num_agents: String(numAgents), sort };
+		const data = await this.get<{ entries: LevelEntry[] }>(
+			`/api/leaderboard/level?${new URLSearchParams(params)}`
+		);
 		return data.entries;
 	}
 

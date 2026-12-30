@@ -10,7 +10,7 @@ use crate::error::{AppError, Result};
 use super::AppState;
 
 /// GET /api/jobs/:id
-/// Status of a verify or submit job, with its result once done
+/// Status of a verify job, with its result once done
 pub async fn get(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<impl IntoResponse> {
     let job = state
         .db

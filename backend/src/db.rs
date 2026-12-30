@@ -2,6 +2,11 @@ use chrono::{DateTime, Utc};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
+use crate::{
+    scoring::LevelScore,
+    suites::{self, Suite},
+};
+
 #[derive(Clone)]
 pub struct Database {
     pool: PgPool,
@@ -50,14 +55,34 @@ pub struct ApiKey {
 
 /// A claimed job. `attempts` identifies the claim, so a worker that lost its job
 /// can't overwrite the result of the one that took over.
-#[derive(Clone, sqlx::FromRow)]
+#[derive(sqlx::FromRow)]
 pub struct Job {
     pub id: Uuid,
     pub submission_id: Option<Uuid>,
     pub wasm: Vec<u8>,
-    /// A `VerifyRequest`, or a `Level` if this belongs to a submission
+    /// A `VerifyRequest`, or a `Ladder` if this is part of a submission
     pub request: String,
     pub attempts: i32,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct Submission {
+    pub solver_name: String,
+    pub suite: String,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+/// What to rank by; the other metrics break ties.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortBy {
+    /// Cost, optimality and speed combined, see `scoring.rs`
+    #[default]
+    Score,
+    /// Fewest actions (sum of costs)
+    Cost,
+    /// Fewest instructions executed
+    Speed,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -67,7 +92,8 @@ pub struct JobStatus {
     pub jobs_ahead: i64,
 }
 
-/// Outcome of a submission's level.
+/// Outcome of one level of a submission.
+#[derive(Debug, sqlx::FromRow, serde::Serialize)]
 pub struct LevelResult {
     pub map_name: String,
     pub scenario_id: String,
@@ -78,6 +104,9 @@ pub struct LevelResult {
     pub instruction_count: Option<i64>,
     pub execution_time_ms: i64,
     pub error_message: Option<String>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub score: LevelScore,
 }
 
 // Repository functions
@@ -149,35 +178,54 @@ impl Database {
             .await
     }
 
-    /// Record a submission and queue its job. Returns both ids.
+    /// Record a submission and queue one job per ladder of its suite.
     pub async fn queue_submission(
         &self,
         user_id: Uuid,
         solver_name: &str,
+        suite: &str,
         wasm_hash: &str,
         wasm: &[u8],
-        request: &str,
-    ) -> Result<(Uuid, Uuid), sqlx::Error> {
+        jobs: &[String],
+    ) -> Result<Uuid, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let submission_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO solver_submissions (user_id, solver_name, wasm_hash, wasm)
-             VALUES ($1, $2, $3, $4) RETURNING id",
+            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm)
+             VALUES ($1, $2, $3, $4, $5) RETURNING id",
         )
         .bind(user_id)
         .bind(solver_name)
+        .bind(suite)
         .bind(wasm_hash)
         .bind(wasm)
         .fetch_one(&mut *tx)
         .await?;
-        let job_id = sqlx::query_scalar(
-            "INSERT INTO jobs (submission_id, request) VALUES ($1, $2) RETURNING id",
-        )
-        .bind(submission_id)
-        .bind(request)
-        .fetch_one(&mut *tx)
-        .await?;
+        sqlx::query("INSERT INTO jobs (submission_id, request) SELECT $1, UNNEST($2::text[])")
+            .bind(submission_id)
+            .bind(jobs)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
-        Ok((submission_id, job_id))
+        Ok(submission_id)
+    }
+
+    pub async fn get_submission(&self, id: Uuid) -> Result<Option<Submission>, sqlx::Error> {
+        sqlx::query_as::<_, Submission>(
+            "SELECT solver_name, suite, completed_at FROM solver_submissions WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    pub async fn get_submission_results(&self, id: Uuid) -> Result<Vec<LevelResult>, sqlx::Error> {
+        sqlx::query_as::<_, LevelResult>(
+            "SELECT * FROM verification_results WHERE submission_id = $1
+             ORDER BY map_name, scenario_id, num_agents",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await
     }
 
     pub async fn count_pending_verify_jobs(&self) -> Result<i64, sqlx::Error> {
@@ -199,17 +247,17 @@ impl Database {
         .await
     }
 
-    /// Status of a job. `jobs_ahead` counts older jobs of the same kind only, since
-    /// workers alternate between verify requests and submissions.
+    /// Status of a verify job. `jobs_ahead` counts older verify jobs only, since
+    /// workers alternate between those and submissions.
     pub async fn get_job_status(&self, id: Uuid) -> Result<Option<JobStatus>, sqlx::Error> {
         sqlx::query_as::<_, JobStatus>(
             "SELECT status, result,
                 CASE WHEN status = 'queued' THEN (
                     SELECT COUNT(*) FROM jobs o
-                    WHERE o.status <> 'done' AND o.created_at < j.created_at
-                      AND (o.submission_id IS NULL) = (j.submission_id IS NULL)
+                    WHERE o.status <> 'done' AND o.submission_id IS NULL
+                      AND o.created_at < j.created_at
                 ) ELSE 0 END AS jobs_ahead
-             FROM jobs j WHERE id = $1",
+             FROM jobs j WHERE id = $1 AND submission_id IS NULL",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -251,15 +299,23 @@ impl Database {
         Ok(())
     }
 
-    /// Store a job's response, and its level result if it belongs to a submission.
+    /// Store a verify job's response, or the results of a submission's job.
     /// Returns false, storing nothing, if another worker has taken the job over.
     pub async fn finish_job(
         &self,
         job: &Job,
-        response: &str,
-        level: Option<&LevelResult>,
+        response: Option<&str>,
+        levels: &[LevelResult],
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+
+        // Jobs of a submission finish one at a time, so the last one knows it is
+        if let Some(submission_id) = job.submission_id {
+            sqlx::query("SELECT 1 FROM solver_submissions WHERE id = $1 FOR UPDATE")
+                .bind(submission_id)
+                .execute(&mut *tx)
+                .await?;
+        }
 
         let updated = sqlx::query(
             "UPDATE jobs SET status = 'done', result = $3, finished_at = NOW(),
@@ -275,12 +331,13 @@ impl Database {
             return Ok(false);
         }
 
-        if let Some(level) = level {
+        for level in levels {
             sqlx::query(
                 "INSERT INTO verification_results
                  (submission_id, map_name, scenario_id, num_agents, valid, cost, makespan,
-                  instruction_count, execution_time_ms, error_message)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                  instruction_count, execution_time_ms, error_message, score, cost_score,
+                  speed_score, optimal)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(job.submission_id)
             .bind(&level.map_name)
@@ -292,15 +349,23 @@ impl Database {
             .bind(level.instruction_count)
             .bind(level.execution_time_ms)
             .bind(&level.error_message)
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query(
-                "UPDATE solver_submissions SET completed_at = NOW(), wasm = NULL WHERE id = $1",
-            )
-            .bind(job.submission_id)
+            .bind(level.score.score)
+            .bind(level.score.cost_score)
+            .bind(level.score.speed_score)
+            .bind(level.score.optimal)
             .execute(&mut *tx)
             .await?;
         }
+
+        sqlx::query(
+            "UPDATE solver_submissions SET completed_at = NOW(), wasm = NULL
+             WHERE id = $1 AND NOT EXISTS (
+                SELECT 1 FROM jobs WHERE submission_id = $1 AND status <> 'done'
+             )",
+        )
+        .bind(job.submission_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -315,70 +380,117 @@ impl Database {
         Ok(())
     }
 
-    pub async fn get_leaderboard(
+    /// Rank solvers over all levels of a suite, each with its best submission.
+    ///
+    /// Every score is the average over all levels, where unsolved ones count as 0.
+    pub async fn get_suite_leaderboard(
         &self,
-        map_name: Option<&str>,
+        suite: &Suite,
+        sort: SortBy,
         limit: i64,
-    ) -> Result<Vec<LeaderboardEntry>, sqlx::Error> {
-        let query = if let Some(map) = map_name {
-            sqlx::query_as::<_, LeaderboardEntry>(
-                "SELECT 
-                    u.username,
-                    ss.solver_name,
-                    vr.map_name,
-                    vr.scenario_id,
-                    vr.num_agents,
-                    vr.cost,
-                    vr.makespan,
-                    vr.instruction_count,
-                    vr.execution_time_ms,
-                    vr.verified_at
-                FROM verification_results vr
-                JOIN solver_submissions ss ON vr.submission_id = ss.id
-                JOIN users u ON ss.user_id = u.id
-                WHERE vr.valid = true AND vr.map_name = $1
-                ORDER BY vr.cost ASC, vr.instruction_count ASC
-                LIMIT $2",
-            )
-            .bind(map)
-            .bind(limit)
-        } else {
-            sqlx::query_as::<_, LeaderboardEntry>(
-                "SELECT 
-                    u.username,
-                    ss.solver_name,
-                    vr.map_name,
-                    vr.scenario_id,
-                    vr.num_agents,
-                    vr.cost,
-                    vr.makespan,
-                    vr.instruction_count,
-                    vr.execution_time_ms,
-                    vr.verified_at
-                FROM verification_results vr
-                JOIN solver_submissions ss ON vr.submission_id = ss.id
-                JOIN users u ON ss.user_id = u.id
-                WHERE vr.valid = true
-                ORDER BY vr.cost ASC, vr.instruction_count ASC
-                LIMIT $1",
-            )
-            .bind(limit)
+    ) -> Result<Vec<SuiteEntry>, sqlx::Error> {
+        let order = match sort {
+            SortBy::Score => "score DESC, cost_score DESC, speed_score DESC",
+            SortBy::Cost => "cost_score DESC, speed_score DESC",
+            SortBy::Speed => "speed_score DESC, cost_score DESC",
         };
+        sqlx::query_as::<_, SuiteEntry>(&format!(
+            "WITH scores AS (
+                SELECT submission_id, COUNT(*) AS solved,
+                    COUNT(*) FILTER (WHERE optimal) AS optimal,
+                    SUM(score) / $2 AS score,
+                    SUM(cost_score) / $2 AS cost_score,
+                    SUM(speed_score) / $2 AS speed_score
+                FROM verification_results
+                WHERE valid AND map_name = ANY($1)
+                GROUP BY submission_id
+            ), entries AS (
+                SELECT s.id AS submission_id, s.user_id, u.username, s.solver_name,
+                    s.submitted_at,
+                    COALESCE(solved, 0) AS solved,
+                    COALESCE(optimal, 0) AS optimal,
+                    COALESCE(score, 0) AS score,
+                    COALESCE(cost_score, 0) AS cost_score,
+                    COALESCE(speed_score, 0) AS speed_score
+                FROM solver_submissions s
+                JOIN users u ON u.id = s.user_id
+                LEFT JOIN scores ON scores.submission_id = s.id
+                WHERE s.completed_at IS NOT NULL AND s.suite IN ($3, $4)
+            ), best_entries AS (
+                SELECT DISTINCT ON (user_id, solver_name) * FROM entries
+                ORDER BY user_id, solver_name, {order}, submitted_at
+            )
+            SELECT * FROM best_entries ORDER BY {order}, submitted_at LIMIT $5"
+        ))
+        .bind(suite.map_names())
+        .bind(suite.level_count() as f64)
+        .bind(suite.name)
+        .bind(suites::ALL)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+    }
 
-        query.fetch_all(&self.pool).await
+    /// Rank solvers on one level, each with its best run.
+    pub async fn get_level_leaderboard(
+        &self,
+        map_name: &str,
+        scenario_id: &str,
+        num_agents: i32,
+        sort: SortBy,
+        limit: i64,
+    ) -> Result<Vec<LevelEntry>, sqlx::Error> {
+        let order = match sort {
+            SortBy::Score => "score DESC, cost, instruction_count",
+            SortBy::Cost => "cost, instruction_count",
+            SortBy::Speed => "instruction_count, cost",
+        };
+        sqlx::query_as::<_, LevelEntry>(&format!(
+            "WITH entries AS (
+                SELECT DISTINCT ON (s.user_id, s.solver_name)
+                    r.submission_id, u.username, s.solver_name, s.submitted_at,
+                    r.score, r.optimal, r.cost, r.makespan, r.instruction_count
+                FROM verification_results r
+                JOIN solver_submissions s ON s.id = r.submission_id
+                JOIN users u ON u.id = s.user_id
+                WHERE r.valid AND s.completed_at IS NOT NULL
+                  AND r.map_name = $1 AND r.scenario_id = $2 AND r.num_agents = $3
+                ORDER BY s.user_id, s.solver_name, {order}, s.submitted_at
+            )
+            SELECT * FROM entries ORDER BY {order}, submitted_at LIMIT $4"
+        ))
+        .bind(map_name)
+        .bind(scenario_id)
+        .bind(num_agents)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
     }
 }
 
 #[derive(Debug, sqlx::FromRow, serde::Serialize)]
-pub struct LeaderboardEntry {
+pub struct SuiteEntry {
+    pub submission_id: Uuid,
     pub username: String,
     pub solver_name: String,
-    pub map_name: String,
-    pub scenario_id: String,
-    pub num_agents: i32,
-    pub cost: Option<i64>,
-    pub makespan: Option<i64>,
-    pub instruction_count: Option<i64>,
-    pub execution_time_ms: i64,
-    pub verified_at: DateTime<Utc>,
+    pub solved: i64,
+    /// Levels solved with a cost known to be the lowest possible
+    pub optimal: i64,
+    pub score: f64,
+    pub cost_score: f64,
+    pub speed_score: f64,
+    pub submitted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow, serde::Serialize)]
+pub struct LevelEntry {
+    pub submission_id: Uuid,
+    pub username: String,
+    pub solver_name: String,
+    pub score: f64,
+    pub optimal: Option<bool>,
+    pub cost: i64,
+    pub makespan: i64,
+    pub instruction_count: i64,
+    pub submitted_at: DateTime<Utc>,
 }

@@ -13,8 +13,9 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
-    benchmark::{self, Problem},
+    benchmark::Problem,
     error::{AppError, Result},
+    suites,
     validation::{self, Coordinate, GridMap},
 };
 
@@ -55,19 +56,11 @@ pub struct ExecutionStats {
     pub makespan: Option<i64>,
 }
 
-/// A ranked level: the first `num_agents` agents of a benchmark scenario
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Level {
-    pub map_name: String,
-    pub scenario_id: String,
-    pub num_agents: usize,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct SubmitRequest {
     pub solver_name: String,
-    #[serde(flatten)]
-    pub level: Level,
+    /// Suite to run, see `GET /api/suites`
+    pub suite: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,7 +71,8 @@ pub struct VerifyQueued {
 #[derive(Debug, Serialize)]
 pub struct SubmitQueued {
     pub submission_id: Uuid,
-    pub job_id: Uuid,
+    /// Number of levels the solver will be run on
+    pub levels: usize,
 }
 
 impl VerifyRequest {
@@ -194,7 +188,7 @@ pub async fn verify(
 }
 
 /// POST /api/submit
-/// Queue a solver to run on a ranked level (requires authentication)
+/// Queue a solver to run on a whole suite of levels (requires authentication)
 pub async fn submit(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
@@ -206,11 +200,8 @@ pub async fn submit(
     if req.solver_name.is_empty() {
         return Err(AppError::BadRequest("solver_name is required".to_string()));
     }
-
-    // Reject unknown levels before queueing. The worker loads the level again from
-    // its own files, so ranked results never depend on a map from the client.
-    let Level { map_name, scenario_id, num_agents } = &req.level;
-    benchmark::load(&state.config.maps_dir, map_name, scenario_id, *num_agents).await?;
+    let suite = suites::find(&req.suite)
+        .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", req.suite)))?;
 
     if state.db.count_pending_submissions(auth.user_id).await? >= MAX_PENDING_SUBMISSIONS_PER_USER {
         return Err(AppError::TooManyRequests(format!(
@@ -220,14 +211,16 @@ pub async fn submit(
     }
 
     let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
-    let (submission_id, job_id) = state
+    let jobs = suite.ladders.iter().map(to_json).collect::<Result<Vec<_>>>()?;
+    let submission_id = state
         .db
         .queue_submission(
             auth.user_id,
             &req.solver_name,
+            suite.name,
             &wasm_hash,
             &wasm_bytes,
-            &to_json(&req.level)?,
+            &jobs,
         )
         .await?;
 
@@ -235,7 +228,7 @@ pub async fn submit(
         StatusCode::ACCEPTED,
         Json(SubmitQueued {
             submission_id,
-            job_id,
+            levels: suite.level_count(),
         }),
     ))
 }

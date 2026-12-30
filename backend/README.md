@@ -50,12 +50,18 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
   - Body: [solver upload](#solver-uploads) with `{ map: MapData, starts: Coordinate[], goals: Coordinate[] }`
   - Returns: 202 with `{ job_id }`
 
-- **GET /api/jobs/:id** - Status of a verify or submit job
+- **GET /api/jobs/:id** - Status of a verify job
   - Returns: `{ status: "queued" | "running" | "done", jobs_ahead, result }`, where `result` holds the validation result and stats once done. Kept for one hour
 
-- **GET /api/leaderboard** - Get leaderboard entries
-  - Query params: `map_name` (optional), `limit` (default: 100)
-  - Returns: Array of verified results
+- **GET /api/suites** - Suites a solver can be submitted to, with their levels
+
+- **GET /api/leaderboard** - Rank solvers over a whole suite
+  - Query params: `suite` (default: `all`), `sort` (`score`, `cost` or `speed`), `limit` (default: 100)
+
+- **GET /api/leaderboard/level** - Rank solvers on a single level
+  - Query params: `map_name`, `scenario_id`, `num_agents`, `sort`, `limit`
+
+- **GET /api/submissions/:id** - Progress and per-level results of a submission
 
 ### Authenticated Endpoints
 
@@ -65,9 +71,9 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 
 - **POST /api/submit** - Submit verified solver to leaderboard
   - Header: `Authorization: Bearer <api_key>`
-  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, map_name: string, scenario_id: string, num_agents: number }`
-  - The server runs the first `num_agents` agents of its own copy of the scenario, e.g. `empty-8-8.map` with `scen-even/empty-8-8-even-1.scen`
-  - Returns: 202 with `{ submission_id, job_id }`. The result is ranked once the job is done
+  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, suite: string }`
+  - Runs the solver on every level of the suite. Single levels can't be submitted, only tested with `/api/verify`
+  - Returns: 202 with `{ submission_id, levels }`
 
 ### Job queue
 
@@ -100,6 +106,27 @@ If you raise `MAX_WASM_SIZE_MB`, also raise `MAX_WASM_BYTES` in
 - `cost`: sum over agents of the timestep at which each reaches its goal for good. Waiting on the way counts, staying at the goal afterwards doesn't
 - `makespan`: the latest of those timesteps
 
+A suite (`src/suites.rs`) is `all` or one map group. Its levels are two scenarios
+per map with 2, 10, 30 and 90 agents. After a failure, larger agent counts on the
+same scenario are skipped and count as unsolved.
+
+Each solved level gets up to 100 points (`src/scoring.rs`), an unsolved one 0, and a
+suite's score is the average over all its levels:
+
+| Part | Points | |
+|---|---|---|
+| Cost | 50 | lowest possible cost / achieved cost |
+| Optimal | 20 | all or nothing |
+| Speed | 30 | 28 at 1 million instructions, 22 at 10 million, 15 at 100 million, 7 at 1 billion, 0 at 10 billion |
+
+The lowest possible cost is the sum of the agents' shortest paths, ignoring each
+other. A solution that matches it is certainly optimal. If one doesn't, we can't
+tell, so the optimal bonus is left out and the other parts are scaled up to 100.
+
+Scores don't depend on other solvers. Changing the rules only affects new
+submissions, so start over with an empty leaderboard if you do. Solvers submitted to
+`all` are also ranked in every group.
+
 ## Docker Deployment
 
 ```bash
@@ -124,10 +151,13 @@ backend/
 │   ├── validation.rs     # MAPF solution validation (ported from TS)
 │   ├── executor.rs       # Wasmtime Component Model executor
 │   ├── worker.rs         # Runs queued solver jobs
+│   ├── suites.rs         # Map groups solvers are ranked on
+│   ├── scoring.rs        # Points for a solved level
 │   └── api/
 │       ├── auth.rs       # Auth endpoints
 │       ├── solver.rs     # Verification & submission
-│       ├── jobs.rs       # Job status
+│       ├── jobs.rs       # Verify job status
+│       ├── submissions.rs # Submission progress & results
 │       └── leaderboard.rs # Leaderboard queries
 ├── migrations/           # SQL migrations
 ├── Cargo.toml

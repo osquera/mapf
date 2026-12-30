@@ -2,14 +2,16 @@
 //! own (`mapf-server worker`), so solvers can't slow down or crash the web server.
 //! Start more workers to run more jobs in parallel.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use crate::{
-    api::solver::{ExecutionStats, Level, VerifyRequest, VerifyResponse},
+    api::solver::{ExecutionStats, VerifyRequest, VerifyResponse},
     benchmark::{self, Problem},
     config::Config,
     db::{Database, Job, LevelResult},
     executor::WasmExecutor,
+    scoring::{self, LevelScore},
+    suites::Ladder,
     validation,
 };
 
@@ -48,6 +50,62 @@ pub async fn run(config: Config, db: Database) -> anyhow::Result<()> {
     }
 }
 
+/// What a job has to run.
+#[derive(Clone)]
+enum Work {
+    Verify(String),
+    Ladder(Ladder),
+}
+
+enum Output {
+    Verify(VerifyResponse),
+    Levels(Vec<LevelResult>),
+}
+
+impl Work {
+    fn parse(job: &Job) -> anyhow::Result<Self> {
+        Ok(match job.submission_id {
+            None => Work::Verify(job.request.clone()),
+            Some(_) => Work::Ladder(serde_json::from_str(&job.request)?),
+        })
+    }
+
+    fn max_runs(&self) -> usize {
+        match self {
+            Work::Verify(_) => 1,
+            Work::Ladder(ladder) => ladder.agent_counts.len(),
+        }
+    }
+
+    async fn run(&self, config: &Config, wasm: &[u8]) -> Output {
+        match self {
+            Work::Verify(request) => {
+                let response = verify(config, wasm, request).await;
+                Output::Verify(response.unwrap_or_else(|e| failure(&format!("{:#}", e))))
+            }
+            Work::Ladder(ladder) => {
+                Output::Levels(climb(config, wasm, &config.maps_dir, ladder).await)
+            }
+        }
+    }
+
+    /// Output for a job that couldn't be run to the end.
+    fn failed(&self, error: &str) -> Output {
+        match self {
+            Work::Verify(_) => Output::Verify(failure(error)),
+            Work::Ladder(ladder) => Output::Levels(all_failed(ladder, error)),
+        }
+    }
+}
+
+fn all_failed(ladder: &Ladder, error: &str) -> Vec<LevelResult> {
+    ladder
+        .agent_counts
+        .iter()
+        .map(|&n| level_result(ladder, n, &failure(error)))
+        .collect()
+}
+
 /// Run one job. Returns false if the queue is empty.
 async fn run_next(
     config: &Config,
@@ -59,33 +117,32 @@ async fn run_next(
         return Ok(false);
     };
     tracing::info!("Running job {} (attempt {})", job.id, job.attempts);
+    let work = Work::parse(&job)?;
 
     if job.attempts > MAX_ATTEMPTS {
-        finish(db, &job, failure("Solver crashed the worker")).await?;
+        finish(db, &job, work.failed("Solver crashed the worker")).await?;
         return Ok(true);
     }
 
     // Compiling and validating are CPU-bound, so the job gets its own thread and
     // this one stays free to send heartbeats.
     let handle = tokio::runtime::Handle::current();
-    let (task_config, task_job) = (config.clone(), job.clone());
+    let (task_config, task_work, wasm) = (config.clone(), work.clone(), job.wasm.clone());
     let mut task = tokio::task::spawn_blocking(move || {
-        handle.block_on(run_job(&task_config, &task_job))
+        handle.block_on(task_work.run(&task_config, &wasm))
     });
 
-    let deadline = tokio::time::sleep(Duration::from_secs(config.solver_timeout_secs) + RUN_OVERHEAD);
+    let run_limit = Duration::from_secs(config.solver_timeout_secs) + RUN_OVERHEAD;
+    let deadline = tokio::time::sleep(run_limit * work.max_runs() as u32);
     tokio::pin!(deadline);
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
 
-    let response = loop {
+    let output = loop {
         tokio::select! {
-            result = &mut task => break match result {
-                Ok(response) => response.unwrap_or_else(|e| failure(&format!("{:#}", e))),
-                Err(e) => {
-                    tracing::error!("Job {} panicked: {}", job.id, e);
-                    failure("Internal error while running the solver")
-                }
-            },
+            result = &mut task => break result.unwrap_or_else(|e| {
+                tracing::error!("Job {} panicked: {}", job.id, e);
+                work.failed("Internal error while running the solver")
+            }),
             _ = heartbeat.tick() => {
                 if let Err(e) = db.heartbeat_job(&job).await {
                     tracing::warn!("Heartbeat for job {} failed: {}", job.id, e);
@@ -93,40 +150,26 @@ async fn run_next(
             }
             _ = &mut deadline => {
                 // The thread can't be cancelled, so restart to get rid of it
-                finish(db, &job, failure("Job took too long")).await?;
+                finish(db, &job, work.failed("Job took too long")).await?;
                 tracing::error!("Job {} is stuck, restarting worker", job.id);
                 std::process::exit(1);
             }
         }
     };
 
-    finish(db, &job, response).await?;
+    finish(db, &job, output).await?;
     Ok(true)
 }
 
-async fn run_job(config: &Config, job: &Job) -> anyhow::Result<VerifyResponse> {
-    let problem = if job.submission_id.is_some() {
-        let level: Level = serde_json::from_str(&job.request)?;
-        benchmark::load(
-            &config.maps_dir,
-            &level.map_name,
-            &level.scenario_id,
-            level.num_agents,
-        )
-        .await?
-    } else {
-        serde_json::from_str::<VerifyRequest>(&job.request)?.into_problem()?
+async fn finish(db: &Database, job: &Job, output: Output) -> anyhow::Result<()> {
+    let recorded = match output {
+        Output::Verify(response) => {
+            let response = serde_json::to_string(&response)?;
+            db.finish_job(job, Some(&response), &[]).await?
+        }
+        Output::Levels(levels) => db.finish_job(job, None, &levels).await?,
     };
-    evaluate(config, &job.wasm, &problem).await
-}
-
-async fn finish(db: &Database, job: &Job, response: VerifyResponse) -> anyhow::Result<()> {
-    let level = match job.submission_id {
-        Some(_) => Some(level_result(serde_json::from_str(&job.request)?, &response)),
-        None => None,
-    };
-    let response = serde_json::to_string(&response)?;
-    if db.finish_job(job, &response, level.as_ref()).await? {
+    if recorded {
         tracing::info!("Job {} done", job.id);
     } else {
         tracing::warn!("Job {} was taken over by another worker", job.id);
@@ -134,17 +177,74 @@ async fn finish(db: &Database, job: &Job, response: VerifyResponse) -> anyhow::R
     Ok(())
 }
 
-fn level_result(level: Level, response: &VerifyResponse) -> LevelResult {
+/// Run a solver on a ladder's levels until it fails one.
+async fn climb(
+    config: &Config,
+    wasm: &[u8],
+    maps_dir: &Path,
+    ladder: &Ladder,
+) -> Vec<LevelResult> {
+    let mut results = Vec::new();
+    let mut failed_at = None;
+    for &num_agents in &ladder.agent_counts {
+        let (response, lower_bound) = match failed_at {
+            Some(n) => {
+                let error = format!("Skipped after failing with {} agents", n);
+                (failure(&error), None)
+            }
+            None => run_level(config, wasm, maps_dir, ladder, num_agents)
+                .await
+                .unwrap_or_else(|e| (failure(&format!("{:#}", e)), None)),
+        };
+        if !response.valid {
+            failed_at.get_or_insert(num_agents);
+        }
+        results.push(LevelResult {
+            score: level_score(&response, lower_bound),
+            ..level_result(ladder, num_agents, &response)
+        });
+    }
+    results
+}
+
+async fn run_level(
+    config: &Config,
+    wasm: &[u8],
+    maps_dir: &Path,
+    ladder: &Ladder,
+    num_agents: usize,
+) -> anyhow::Result<(VerifyResponse, Option<i64>)> {
+    let (map, scenario) = (&ladder.map_name, &ladder.scenario_id);
+    let problem = benchmark::load(maps_dir, map, scenario, num_agents).await?;
+    let response = evaluate(config, wasm, &problem).await?;
+    let lower_bound = response.valid.then(|| scoring::lower_bound(&problem)).flatten();
+    Ok((response, lower_bound))
+}
+
+async fn verify(config: &Config, wasm: &[u8], request: &str) -> anyhow::Result<VerifyResponse> {
+    let problem = serde_json::from_str::<VerifyRequest>(request)?.into_problem()?;
+    evaluate(config, wasm, &problem).await
+}
+
+fn level_score(response: &VerifyResponse, lower_bound: Option<i64>) -> LevelScore {
+    match (response.stats.cost, response.stats.instruction_count, lower_bound) {
+        (Some(cost), Some(instructions), Some(bound)) => LevelScore::new(cost, instructions, bound),
+        _ => LevelScore::default(),
+    }
+}
+
+fn level_result(ladder: &Ladder, num_agents: usize, response: &VerifyResponse) -> LevelResult {
     LevelResult {
-        map_name: level.map_name,
-        scenario_id: level.scenario_id,
-        num_agents: level.num_agents as i32,
+        map_name: ladder.map_name.clone(),
+        scenario_id: ladder.scenario_id.clone(),
+        num_agents: num_agents as i32,
         valid: response.valid,
         cost: response.stats.cost,
         makespan: response.stats.makespan,
         instruction_count: response.stats.instruction_count.map(|c| c as i64),
         execution_time_ms: response.stats.execution_time_ms as i64,
         error_message: response.error_summary(),
+        score: LevelScore::default(),
     }
 }
 

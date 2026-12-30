@@ -1,0 +1,154 @@
+//! The levels solvers are ranked on. A submission always covers a whole suite,
+//! so a solver can't be tuned to a single level.
+//!
+//! Changing the levels makes earlier submissions incomparable: they would have
+//! to be run again.
+
+use serde::{Deserialize, Serialize};
+
+/// Suite containing every map.
+pub const ALL: &str = "all";
+
+const GROUPS: &[(&str, &[&str])] = &[
+    (
+        "empty",
+        &["empty-8-8", "empty-16-16", "empty-32-32", "empty-48-48"],
+    ),
+    (
+        "random",
+        &[
+            "random-32-32-10",
+            "random-32-32-20",
+            "random-64-64-10",
+            "random-64-64-20",
+        ],
+    ),
+    ("room", &["room-32-32-4", "room-64-64-8", "room-64-64-16"]),
+    (
+        "maze",
+        &[
+            "maze-32-32-2",
+            "maze-32-32-4",
+            "maze-128-128-1",
+            "maze-128-128-2",
+            "maze-128-128-10",
+        ],
+    ),
+    (
+        "warehouse",
+        &[
+            "warehouse-10-20-10-2-1",
+            "warehouse-10-20-10-2-2",
+            "warehouse-20-40-10-2-1",
+            "warehouse-20-40-10-2-2",
+        ],
+    ),
+    ("city", &["Berlin_1_256", "Boston_0_256", "Paris_1_256"]),
+    (
+        "game",
+        &[
+            "brc202d",
+            "den312d",
+            "den520d",
+            "ht_chantry",
+            "ht_mansion_n",
+            "lak303d",
+            "lt_gallowstemplar_n",
+            "orz900d",
+            "ost003d",
+            "w_woundedcoast",
+        ],
+    ),
+];
+
+const SCENARIOS_PER_MAP: usize = 2;
+
+/// One scenario at increasing agent counts; each count is a level. A solver
+/// that fails one is not run on the larger ones.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ladder {
+    pub map_name: String,
+    pub scenario_id: String,
+    pub agent_counts: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Suite {
+    pub name: &'static str,
+    pub ladders: Vec<Ladder>,
+}
+
+impl Suite {
+    pub fn level_count(&self) -> usize {
+        self.ladders.iter().map(|l| l.agent_counts.len()).sum()
+    }
+
+    pub fn map_names(&self) -> Vec<String> {
+        self.ladders.iter().map(|l| l.map_name.clone()).collect()
+    }
+}
+
+/// Every suite, starting with the one that covers all maps.
+pub fn list() -> Vec<Suite> {
+    let groups: Vec<Suite> = GROUPS
+        .iter()
+        .map(|&(name, maps)| Suite {
+            name,
+            ladders: maps.iter().flat_map(|map| ladders(map)).collect(),
+        })
+        .collect();
+    let all = Suite {
+        name: ALL,
+        ladders: groups.iter().flat_map(|g| g.ladders.clone()).collect(),
+    };
+    std::iter::once(all).chain(groups).collect()
+}
+
+pub fn find(name: &str) -> Option<Suite> {
+    list().into_iter().find(|suite| suite.name == name)
+}
+
+fn ladders(map: &str) -> impl Iterator<Item = Ladder> + '_ {
+    // The smallest map has only 32 agents per scenario
+    let agent_counts: &[usize] = match map {
+        "empty-8-8" => &[2, 10, 30],
+        _ => &[2, 10, 30, 90],
+    };
+    (1..=SCENARIOS_PER_MAP).map(move |n| Ladder {
+        map_name: format!("{map}.map"),
+        scenario_id: format!("scen-even/{map}-even-{n}.scen"),
+        agent_counts: agent_counts.to_vec(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::HashSet, path::Path};
+
+    #[tokio::test]
+    async fn every_level_exists() {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../maps/mapf-map"));
+        for ladder in find(ALL).unwrap().ladders {
+            let most = *ladder.agent_counts.iter().max().unwrap();
+            crate::benchmark::load(dir, &ladder.map_name, &ladder.scenario_id, most)
+                .await
+                .unwrap_or_else(|e| panic!("{ladder:?}: {e}"));
+        }
+    }
+
+    #[test]
+    fn all_covers_every_map_once() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../maps/mapf-map");
+        let files: HashSet<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.ends_with(".map"))
+            .collect();
+
+        let all = find(ALL).unwrap();
+        assert_eq!(all.ladders.len(), files.len() * SCENARIOS_PER_MAP);
+        assert_eq!(all.map_names().into_iter().collect::<HashSet<_>>(), files);
+        assert!(find("nope").is_none());
+    }
+}
