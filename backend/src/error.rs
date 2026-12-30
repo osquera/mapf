@@ -27,6 +27,9 @@ pub enum AppError {
     #[error("Bad request: {0}")]
     BadRequest(String),
 
+    #[error("Too many requests: {0}")]
+    TooManyRequests(String),
+
     #[error("Payload too large: {0}")]
     PayloadTooLarge(String),
 
@@ -46,6 +49,7 @@ impl IntoResponse for AppError {
             AppError::Auth(e) => (StatusCode::UNAUTHORIZED, e),
             AppError::NotFound(e) => (StatusCode::NOT_FOUND, e),
             AppError::BadRequest(e) => (StatusCode::BAD_REQUEST, e),
+            AppError::TooManyRequests(e) => (StatusCode::TOO_MANY_REQUESTS, e),
             AppError::PayloadTooLarge(e) => (StatusCode::PAYLOAD_TOO_LARGE, e),
             AppError::Internal(e) => {
                 tracing::error!("Internal error: {}", e);

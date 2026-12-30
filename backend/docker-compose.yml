@@ -22,7 +22,9 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
+    image: mapf-server:latest
     container_name: mapf-server
+    command: ["/app/mapf-server", "serve"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,9 +37,25 @@ services:
       MAX_WASM_SIZE_MB: 10
       SOLVER_TIMEOUT_SECS: 30
       SOLVER_INSTRUCTION_LIMIT: 10000000000
-      SOLVER_MEMORY_MB: 512
     ports:
       - "3000:3000"
+    restart: unless-stopped
+
+  # Runs the solvers, away from the web server
+  worker:
+    image: mapf-server:latest
+    command: ["/app/mapf-server", "worker"]
+    depends_on:
+      - backend
+    environment:
+      DATABASE_URL: postgres://mapf:mapf@postgres/mapf_arena
+      RUST_LOG: info,mapf_server=debug
+      SOLVER_TIMEOUT_SECS: 30
+      SOLVER_INSTRUCTION_LIMIT: 10000000000
+      SOLVER_MEMORY_MB: 512
+    # At most one core. To reserve a specific one, use e.g. cpuset: "1"
+    cpus: 1.0
+    mem_limit: 2g
     restart: unless-stopped
 
 volumes:

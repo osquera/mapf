@@ -10,7 +10,7 @@ const problem = {
 function mockFetch() {
 	const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
 		ok: true,
-		json: async () => ({ valid: true })
+		json: async () => ({ job_id: 'j', status: 'done', result: { valid: true } })
 	}));
 	vi.stubGlobal('fetch', fetchMock);
 	return fetchMock;
@@ -46,6 +46,22 @@ describe('solver uploads', () => {
 		expect(init.headers).toEqual({ Authorization: 'Bearer key' });
 		const form = init.body as FormData;
 		expect(JSON.parse(form.get('request') as string)).toEqual(metadata);
+	});
+
+	it('waits for a queued job to finish', async () => {
+		const statuses = ['queued', 'running', 'done'];
+		const fetchMock = vi.fn(async (_url: string) => {
+			const status = statuses.shift();
+			const result = status === 'done' ? { valid: true } : null;
+			return { ok: true, json: async () => ({ status, jobs_ahead: 0, result }) };
+		});
+		vi.stubGlobal('fetch', fetchMock);
+
+		const result = await new BackendClient('http://backend').waitForJob('j', { pollMs: 1 });
+		expect(result).toEqual({ valid: true });
+		expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
+			Array(3).fill('http://backend/api/jobs/j')
+		);
 	});
 
 	it('rejects an oversized solver without uploading it', async () => {

@@ -9,18 +9,22 @@ use axum::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
-    benchmark,
+    benchmark::{self, Problem},
     error::{AppError, Result},
-    executor::WasmExecutor,
     validation::{self, Coordinate, GridMap},
 };
 
 use super::AppState;
 
-#[derive(Debug, Deserialize)]
+/// Queued uploads are kept in the database, so anonymous ones are limited.
+const MAX_PENDING_VERIFY_JOBS: i64 = 20;
+const MAX_PENDING_SUBMISSIONS_PER_USER: i64 = 3;
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct VerifyRequest {
     pub map: MapData,
     pub starts: Vec<Coordinate>,
@@ -43,7 +47,7 @@ pub struct VerifyResponse {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct ExecutionStats {
     pub instruction_count: Option<u64>,
     pub execution_time_ms: u64,
@@ -51,20 +55,53 @@ pub struct ExecutionStats {
     pub makespan: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct SubmitRequest {
-    pub solver_name: String,
+/// A ranked level: the first `num_agents` agents of a benchmark scenario
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Level {
     pub map_name: String,
     pub scenario_id: String,
-    /// The solver gets the first this many agents of the scenario
     pub num_agents: usize,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SubmitRequest {
+    pub solver_name: String,
+    #[serde(flatten)]
+    pub level: Level,
+}
+
 #[derive(Debug, Serialize)]
-pub struct SubmitResponse {
-    pub submission_id: String,
-    pub verification_id: String,
-    pub message: String,
+pub struct VerifyQueued {
+    pub job_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SubmitQueued {
+    pub submission_id: Uuid,
+    pub job_id: Uuid,
+}
+
+impl VerifyRequest {
+    pub fn into_problem(self) -> Result<Problem> {
+        Ok(Problem {
+            map: parse_problem(self.map, &self.starts, &self.goals)?,
+            starts: self.starts,
+            goals: self.goals,
+        })
+    }
+}
+
+impl VerifyResponse {
+    /// Why the run doesn't count, or `None` if it is valid.
+    pub fn error_summary(&self) -> Option<String> {
+        if self.valid {
+            return None;
+        }
+        Some(self.error.clone().unwrap_or_else(|| {
+            let details: Vec<_> = self.validation_errors.iter().map(|e| &*e.details).collect();
+            details.join("; ")
+        }))
+    }
 }
 
 /// Read a solver upload: a `wasm` file part and a `request` part holding JSON.
@@ -136,187 +173,75 @@ fn parse_problem(map: MapData, starts: &[Coordinate], goals: &[Coordinate]) -> R
 }
 
 /// POST /api/verify
-/// Verify a WASM solver without storing results (open endpoint for testing)
+/// Queue a run whose result isn't ranked (open endpoint for testing)
 pub async fn verify(
     State(state): State<AppState>,
     multipart: Multipart,
-) -> Result<Json<VerifyResponse>> {
+) -> Result<(StatusCode, Json<VerifyQueued>)> {
     let (wasm_bytes, req): (_, VerifyRequest) =
         read_upload(multipart, state.config.max_wasm_bytes()).await?;
-    let grid_map = parse_problem(req.map, &req.starts, &req.goals)?;
+    let request = to_json(&req)?;
+    req.into_problem()?; // reject malformed problems before queueing
 
-    // Create executor
-    let executor = WasmExecutor::new(
-        state.config.solver_timeout_secs,
-        state.config.solver_instruction_limit,
-        state.config.solver_memory_mb,
-    )
-    .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
-
-    // Execute solver
-    let solver_result = executor
-        .execute(&wasm_bytes, &grid_map, &req.starts, &req.goals)
-        .await
-        .map_err(|e| AppError::WasmExecution(format!("Execution failed: {}", e)))?;
-
-    // If solver failed, return error
-    if let Some(error) = &solver_result.error {
-        return Ok(Json(VerifyResponse {
-            valid: false,
-            solution: None,
-            validation_errors: vec![],
-            stats: ExecutionStats {
-                instruction_count: solver_result.stats.instruction_count,
-                execution_time_ms: solver_result.stats.execution_time_ms,
-                cost: None,
-                makespan: None,
-            },
-            error: Some(error.clone()),
-        }));
+    if state.db.count_pending_verify_jobs().await? >= MAX_PENDING_VERIFY_JOBS {
+        return Err(AppError::TooManyRequests(
+            "The verification queue is full, try again shortly".to_string(),
+        ));
     }
 
-    // Validate solution
-    let solution = solver_result.solution.ok_or_else(|| {
-        AppError::WasmExecution("Solver returned no solution and no error".to_string())
-    })?;
-
-    let validation_result =
-        validation::validate_solution(&solution, &grid_map, &req.starts, &req.goals);
-
-    // Calculate cost and makespan if valid
-    let (cost, makespan) = if validation_result.valid {
-        (
-            Some(validation::sum_of_costs(&solution.paths)),
-            Some(validation::makespan(&solution.paths)),
-        )
-    } else {
-        (None, None)
-    };
-
-    Ok(Json(VerifyResponse {
-        valid: validation_result.valid,
-        solution: Some(solution),
-        validation_errors: validation_result.errors,
-        stats: ExecutionStats {
-            instruction_count: solver_result.stats.instruction_count,
-            execution_time_ms: solver_result.stats.execution_time_ms,
-            cost,
-            makespan,
-        },
-        error: None,
-    }))
+    let job_id = state.db.queue_verify(&wasm_bytes, &request).await?;
+    Ok((StatusCode::ACCEPTED, Json(VerifyQueued { job_id })))
 }
 
 /// POST /api/submit
-/// Submit a solver result to the leaderboard (requires authentication)
+/// Queue a solver to run on a ranked level (requires authentication)
 pub async fn submit(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
     multipart: Multipart,
-) -> Result<Json<SubmitResponse>> {
+) -> Result<(StatusCode, Json<SubmitQueued>)> {
     let (wasm_bytes, req): (_, SubmitRequest) =
         read_upload(multipart, state.config.max_wasm_bytes()).await?;
 
-    // Validate inputs
-    if req.solver_name.is_empty() || req.map_name.is_empty() || req.scenario_id.is_empty() {
-        return Err(AppError::BadRequest(
-            "solver_name, map_name, and scenario_id are required".to_string(),
-        ));
+    if req.solver_name.is_empty() {
+        return Err(AppError::BadRequest("solver_name is required".to_string()));
     }
 
-    // Ranked levels come from the server's own files, never from the client
-    let problem = benchmark::load(
-        &state.config.maps_dir,
-        &req.map_name,
-        &req.scenario_id,
-        req.num_agents,
-    )
-    .await?;
+    // Reject unknown levels before queueing. The worker loads the level again from
+    // its own files, so ranked results never depend on a map from the client.
+    let Level { map_name, scenario_id, num_agents } = &req.level;
+    benchmark::load(&state.config.maps_dir, map_name, scenario_id, *num_agents).await?;
 
-    // Hash WASM for deduplication
-    let mut hasher = Sha256::new();
-    hasher.update(&wasm_bytes);
-    let wasm_hash = format!("{:x}", hasher.finalize());
+    if state.db.count_pending_submissions(auth.user_id).await? >= MAX_PENDING_SUBMISSIONS_PER_USER {
+        return Err(AppError::TooManyRequests(format!(
+            "You already have {} submissions waiting",
+            MAX_PENDING_SUBMISSIONS_PER_USER
+        )));
+    }
 
-    // Create submission record
-    let submission = state
+    let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
+    let (submission_id, job_id) = state
         .db
-        .create_submission(auth.user_id, &req.solver_name, &wasm_hash)
-        .await?;
-
-    // Execute and validate (reuse verify logic)
-    let executor = WasmExecutor::new(
-        state.config.solver_timeout_secs,
-        state.config.solver_instruction_limit,
-        state.config.solver_memory_mb,
-    )
-    .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
-
-    let solver_result = executor
-        .execute(&wasm_bytes, &problem.map, &problem.starts, &problem.goals)
-        .await
-        .map_err(|e| AppError::WasmExecution(format!("Execution failed: {}", e)))?;
-
-    let valid = solver_result.error.is_none();
-    let (cost, makespan, error_message) = if let Some(solution) = &solver_result.solution {
-        let validation_result =
-            validation::validate_solution(solution, &problem.map, &problem.starts, &problem.goals);
-
-        if validation_result.valid {
-            (
-                Some(validation::sum_of_costs(&solution.paths)),
-                Some(validation::makespan(&solution.paths)),
-                None,
-            )
-        } else {
-            let error_summary = validation_result
-                .errors
-                .iter()
-                .map(|e| e.details.clone())
-                .collect::<Vec<_>>()
-                .join("; ");
-            (None, None, Some(error_summary))
-        }
-    } else {
-        (None, None, solver_result.error.clone())
-    };
-
-    // Store verification result
-    let verification = state
-        .db
-        .create_verification_result(
-            submission.id,
-            &req.map_name,
-            &req.scenario_id,
-            problem.starts.len() as i32,
-            valid && cost.is_some(),
-            cost,
-            makespan,
-            solver_result.stats.instruction_count.map(|c| c as i64),
-            solver_result.stats.execution_time_ms as i64,
-            error_message.as_deref(),
+        .queue_submission(
+            auth.user_id,
+            &req.solver_name,
+            &wasm_hash,
+            &wasm_bytes,
+            &to_json(&req.level)?,
         )
         .await?;
 
-    tracing::info!(
-        "Submission {} verified: valid={}, cost={:?}",
-        submission.id,
-        valid && cost.is_some(),
-        cost
-    );
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(SubmitQueued {
+            submission_id,
+            job_id,
+        }),
+    ))
+}
 
-    Ok(Json(SubmitResponse {
-        submission_id: submission.id.to_string(),
-        verification_id: verification.id.to_string(),
-        message: if valid && cost.is_some() {
-            "Submission verified and added to leaderboard".to_string()
-        } else {
-            format!(
-                "Submission recorded but not valid: {}",
-                error_message.unwrap_or_else(|| "Unknown error".to_string())
-            )
-        },
-    }))
+fn to_json(request: &impl Serialize) -> Result<String> {
+    Ok(serde_json::to_string(request).map_err(anyhow::Error::from)?)
 }
 
 #[cfg(test)]

@@ -48,7 +48,10 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 
 - **POST /api/verify** - Verify a WASM solver without storing (testing)
   - Body: [solver upload](#solver-uploads) with `{ map: MapData, starts: Coordinate[], goals: Coordinate[] }`
-  - Returns: Validation result with stats
+  - Returns: 202 with `{ job_id }`
+
+- **GET /api/jobs/:id** - Status of a verify or submit job
+  - Returns: `{ status: "queued" | "running" | "done", jobs_ahead, result }`, where `result` holds the validation result and stats once done. Kept for one hour
 
 - **GET /api/leaderboard** - Get leaderboard entries
   - Query params: `map_name` (optional), `limit` (default: 100)
@@ -64,7 +67,17 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
   - Header: `Authorization: Bearer <api_key>`
   - Body: [solver upload](#solver-uploads) with `{ solver_name: string, map_name: string, scenario_id: string, num_agents: number }`
   - The server runs the first `num_agents` agents of its own copy of the scenario, e.g. `empty-8-8.map` with `scen-even/empty-8-8-even-1.scen`
-  - Returns: Submission ID and verification ID
+  - Returns: 202 with `{ submission_id, job_id }`. The result is ranked once the job is done
+
+### Job queue
+
+Requests are queued in the `jobs` table. `mapf-server worker` runs them one at a
+time, alternating between submissions and anonymous verify requests, while
+`mapf-server serve` only runs the web server. Plain `mapf-server` does both in one
+process, for development.
+
+Run several workers for more throughput. If one dies, its job is retried once. At
+most 20 verify requests, and 3 submissions per user, can wait at a time.
 
 ### Solver uploads
 
@@ -110,9 +123,11 @@ backend/
 │   ├── benchmark.rs      # Loads ranked levels from the server's own maps
 │   ├── validation.rs     # MAPF solution validation (ported from TS)
 │   ├── executor.rs       # Wasmtime Component Model executor
+│   ├── worker.rs         # Runs queued solver jobs
 │   └── api/
 │       ├── auth.rs       # Auth endpoints
 │       ├── solver.rs     # Verification & submission
+│       ├── jobs.rs       # Job status
 │       └── leaderboard.rs # Leaderboard queries
 ├── migrations/           # SQL migrations
 ├── Cargo.toml
@@ -126,6 +141,7 @@ backend/
 - **api_keys**: API keys for authentication
 - **solver_submissions**: Submitted solvers with metadata
 - **verification_results**: Verification results for leaderboard
+- **jobs**: Queue of solver runs
 
 ## Development
 

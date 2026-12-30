@@ -22,6 +22,7 @@ mod db;
 mod error;
 mod executor;
 mod validation;
+mod worker;
 
 use config::Config;
 use db::Database;
@@ -54,6 +55,20 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Database connected and migrations applied");
 
+    // In production the web server and the worker are separate, so solvers can't
+    // slow down or crash the site
+    match std::env::args().nth(1).as_deref() {
+        None => tokio::select! {
+            result = serve(config.clone(), db.clone()) => result,
+            result = worker::run(config, db) => result,
+        },
+        Some("serve") => serve(config, db).await,
+        Some("worker") => worker::run(config, db).await,
+        Some(_) => anyhow::bail!("Usage: mapf-server [serve | worker]"),
+    }
+}
+
+async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     // Build CORS layer
     let origins = config
         .cors_allowed_origins
@@ -83,6 +98,7 @@ async fn main() -> anyhow::Result<()> {
             "/api/submit",
             post(api::solver::submit).layer(upload_limit),
         )
+        .route("/api/jobs/:id", get(api::jobs::get))
         .route("/api/leaderboard", get(api::leaderboard::list))
         .layer(TraceLayer::new_for_http())
         .layer(cors)

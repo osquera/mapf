@@ -188,7 +188,7 @@ Environment="DATABASE_URL=postgres://mapf:password@localhost/mapf_arena"
 Environment="MAPS_DIR=/opt/mapf/maps"
 Environment="SERVER_PORT=3000"
 Environment="RUST_LOG=info,mapf_server=debug"
-ExecStart=/opt/mapf/mapf-server
+ExecStart=/opt/mapf/mapf-server serve
 Restart=always
 RestartSec=5
 
@@ -196,13 +196,23 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
+Uploaded solvers are run by a second service. Create
+`/etc/systemd/system/mapf-worker.service` as a copy of the file above, with these
+changes under `[Service]`:
+
+```ini
+ExecStart=/opt/mapf/mapf-server worker
+# At most one core. To reserve a specific one, use e.g. AllowedCPUs=1
+CPUQuota=100%
+MemoryMax=2G
+```
+
 Enable and start:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable mapf-server
-sudo systemctl start mapf-server
-sudo systemctl status mapf-server
+sudo systemctl enable --now mapf-server mapf-worker
+sudo systemctl status mapf-server mapf-worker
 ```
 
 ## Monitoring

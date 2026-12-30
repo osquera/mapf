@@ -39,8 +39,15 @@ export interface SubmitRequest {
 
 export interface SubmitResponse {
 	submission_id: string;
-	verification_id: string;
-	message: string;
+	/** Pass to `waitForJob` for the result */
+	job_id: string;
+}
+
+export interface JobStatus {
+	status: 'queued' | 'running' | 'done';
+	/** Jobs that will run before this one */
+	jobs_ahead: number;
+	result: VerifyResponse | null;
 }
 
 export interface LeaderboardEntry {
@@ -101,7 +108,8 @@ export class BackendClient {
 	}
 
 	/**
-	 * Verify a WASM solver on the backend (no authentication required)
+	 * Verify a WASM solver on the backend (no authentication required).
+	 * The run is queued; this resolves once it has finished.
 	 */
 	async verify(request: VerifyRequest): Promise<VerifyResponse> {
 		const response = await fetch(`${this.baseUrl}/api/verify`, {
@@ -114,11 +122,28 @@ export class BackendClient {
 			throw new Error(error.error || 'Verification failed');
 		}
 
-		return response.json();
+		const { job_id } = await response.json();
+		return this.waitForJob(job_id);
 	}
 
 	/**
-	 * Submit a verified solver to the leaderboard (requires authentication)
+	 * Poll a queued job until it has finished
+	 */
+	async waitForJob(
+		jobId: string,
+		{ pollMs = 500, timeoutMs = 10 * 60 * 1000 } = {}
+	): Promise<VerifyResponse> {
+		const deadline = Date.now() + timeoutMs;
+		while (Date.now() < deadline) {
+			const job = await this.get<JobStatus>(`/api/jobs/${jobId}`);
+			if (job.status === 'done' && job.result) return job.result;
+			await new Promise((resolve) => setTimeout(resolve, pollMs));
+		}
+		throw new Error('Timed out waiting for the solver to run');
+	}
+
+	/**
+	 * Queue a solver to run on a ranked level (requires authentication)
 	 */
 	async submit(request: SubmitRequest): Promise<SubmitResponse> {
 		if (!this.apiKey) {
@@ -158,6 +183,15 @@ export class BackendClient {
 
 		const data = await response.json();
 		return data.entries;
+	}
+
+	private async get<T>(path: string): Promise<T> {
+		const response = await fetch(`${this.baseUrl}${path}`);
+		if (!response.ok) {
+			const error = await response.json();
+			throw new Error(error.error || 'Request failed');
+		}
+		return response.json();
 	}
 
 	/**

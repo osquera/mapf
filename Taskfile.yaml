@@ -20,7 +20,7 @@ tasks:
       - npm run dev
 
   dev:backend:
-    desc: Start backend dev server (needs PostgreSQL, see db:start)
+    desc: Start backend dev server and solver worker (needs PostgreSQL, see db:start)
     dir: '{{.BACKEND_DIR}}'
     deps: [setup:backend]
     cmds:

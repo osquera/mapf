@@ -4,6 +4,7 @@ export type {
 	VerifyResponse,
 	SubmitRequest,
 	SubmitResponse,
+	JobStatus,
 	LeaderboardEntry,
 	RegisterRequest,
 	RegisterResponse
