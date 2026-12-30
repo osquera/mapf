@@ -116,7 +116,7 @@ impl WasmExecutor {
         use_instruction_clock(&mut linker)?;
 
         // Instantiate and call the solver. Both run guest code, so both can trap.
-        let result = async {
+        let run = async {
             let solver = bindings::MapfSolver::instantiate_async(&mut store, &component, &linker)
                 .await
                 .context("Failed to instantiate component")?;
@@ -131,8 +131,12 @@ impl WasmExecutor {
                     &goals,
                 )
                 .await
-        }
-        .await;
+        };
+        // The epoch only stops running code, not a solver that sleeps
+        let time_left = timeout.saturating_sub(start_time.elapsed());
+        let result = tokio::time::timeout(time_left, run)
+            .await
+            .unwrap_or_else(|_| Err(Trap::Interrupt.into()));
 
         let execution_time_ms = start_time.elapsed().as_millis() as u64;
         let fuel_consumed = self.fuel_limit - store.get_fuel().unwrap_or(0);
@@ -366,9 +370,13 @@ mod tests {
 
     #[tokio::test]
     async fn sleeping_does_not_avoid_the_timeout() {
-        let executor = WasmExecutor::new(2, 1_000_000_000, 64).unwrap();
+        // Long enough to finish compiling, which is slow in debug builds
+        let executor = WasmExecutor::new(10, 1_000_000_000, 64).unwrap();
+        let start = Instant::now();
         let result = run_mode(&executor, "sleep").await;
-        assert_eq!(result.error.as_deref(), Some("Solver timeout after 2s"));
+        assert_eq!(result.error.as_deref(), Some("Solver timeout after 10s"));
+        assert!(result.stats.instruction_count > Some(0), "never started");
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
 
     #[tokio::test]
