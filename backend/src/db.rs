@@ -13,7 +13,7 @@ use crate::{
 
 /// How many solvers per suite are stored to be run on future levels. With 8 suites
 /// of up to 10 MB each, 20 take at most 1.6 GB.
-const STORED_PER_SUITE: i64 = 20;
+const STORED_PER_SUITE: i64 = if cfg!(feature = "e2e") { 3 } else { 20 };
 
 #[derive(Clone)]
 pub struct Database {

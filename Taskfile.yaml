@@ -49,6 +49,16 @@ tasks:
     cmds:
       - cargo test --workspace
 
+  test:backend:e2e:
+    desc: Test the real server and workers with a temporary database (needs Docker)
+    cmds:
+      # Trusts everyone, but can only be reached from this machine
+      - docker run --rm -d --name mapf-e2e-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:54329:5432 postgres:16-alpine
+      - defer: docker stop mapf-e2e-db
+      - cargo test --release -p mapf-server --features e2e --test e2e
+    env:
+      E2E_DATABASE_URL: postgres://postgres@127.0.0.1:54329/postgres
+
   test:frontend:
     desc: Run all frontend tests (unit + e2e)
     cmds:
@@ -153,6 +163,13 @@ tasks:
     cmds:
       - cargo build --release --target wasm32-wasip2
       - node -e "for (const to of ['component.wasm', '../../frontend/static/test-solver.wasm']) require('fs').copyFileSync('../../target/wasm32-wasip2/release/mapf_test_component.wasm', to)"
+
+  build:e2e-solver:
+    desc: Build the solver for the backend's end-to-end tests (needs the wasm32-wasip2 Rust target)
+    dir: '{{.BACKEND_DIR}}/tests/solver'
+    cmds:
+      - cargo build --release --target wasm32-wasip2
+      - node -e "require('fs').copyFileSync('target/wasm32-wasip2/release/e2e_solver.wasm', '../solver.wasm')"
 
   build:frontend:
     desc: Build frontend for production

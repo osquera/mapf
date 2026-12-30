@@ -198,8 +198,11 @@ backend/
 ## Development
 
 ```bash
-# Run all tests
+# Run the unit tests
 cargo test
+
+# Run the server and workers against a temporary database (needs Docker)
+task test:backend:e2e
 
 # Check code
 cargo clippy

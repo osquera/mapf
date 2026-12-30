@@ -16,14 +16,21 @@ struct Version {
 }
 
 /// Version 1 comes first.
-const VERSIONS: &[Version] = &[Version {
-    groups: GROUPS_V1,
-    agent_counts: |map| match map {
-        // The smallest map has only 32 agents per scenario
-        "empty-8-8" => &[2, 10, 30],
-        _ => &[2, 10, 30, 90],
+const VERSIONS: &[Version] = &[
+    Version {
+        groups: GROUPS_V1,
+        agent_counts: |map| match map {
+            // The smallest map has only 32 agents per scenario
+            "empty-8-8" => &[2, 10, 30],
+            _ => &[2, 10, 30, 90],
+        },
     },
-}];
+    #[cfg(feature = "e2e")]
+    Version {
+        groups: GROUPS_V1,
+        agent_counts: |_| &[2, 20],
+    },
+];
 
 /// Newest version. It is only used once it has been released.
 pub const LATEST: i32 = VERSIONS.len() as i32;
