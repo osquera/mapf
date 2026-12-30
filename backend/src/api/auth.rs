@@ -54,7 +54,7 @@ pub async fn register(
 
     // Generate API key
     let api_key = generate_api_key();
-    let key_hash = hash_api_key(&api_key)?;
+    let key_hash = hash_api_key(&api_key);
 
     // Store API key
     state

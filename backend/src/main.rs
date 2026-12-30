@@ -1,5 +1,4 @@
 use axum::{
-    middleware,
     routing::{get, post},
     Router,
 };
@@ -20,17 +19,6 @@ mod validation;
 
 use config::Config;
 use db::Database;
-
-async fn db_middleware(
-    mut req: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> axum::response::Response {
-    let db = req.extensions().get::<Database>().cloned();
-    if let Some(db) = db {
-        req.extensions_mut().insert(db);
-    }
-    next.run(req).await
-}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

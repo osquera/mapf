@@ -11,7 +11,7 @@ Created complete backend in `backend/` directory:
 - `src/config.rs` - Environment-based configuration
 - `src/error.rs` - Centralized error handling
 - `src/db.rs` - PostgreSQL models and queries (sqlx)
-- `src/auth.rs` - API key generation, hashing (Argon2), authentication
+- `src/auth.rs` - API key generation, hashing (SHA-256), authentication
 - `src/validation.rs` - MAPF validation ported from TypeScript (395 lines)
 - `src/executor.rs` - Wasmtime Component Model executor with fuel metering
 - `src/api/` - HTTP endpoints (auth, solver, leaderboard)
@@ -125,7 +125,7 @@ Created complete backend in `backend/` directory:
 - **Scientific rigor** - Reproducible results
 
 ### Security
-- **API key authentication** - Argon2 password hashing
+- **API key authentication** - random keys stored as SHA-256 hashes
 - **Request validation** - WASM size limits, timeouts
 - **Sandboxed execution** - WASI isolation
 - **CORS configuration** - Domain whitelisting

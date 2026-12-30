@@ -1,16 +1,16 @@
-use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
-    Argon2,
-};
 use axum::{
     async_trait,
     extract::FromRequestParts,
-    http::{request::Parts, StatusCode},
+    http::request::Parts,
 };
 use rand::Rng;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{db::Database, error::{AppError, Result}};
+use crate::{
+    api::AppState,
+    error::{AppError, Result},
+};
 
 /// Generate a new API key (random 32-character string)
 pub fn generate_api_key() -> String {
@@ -26,27 +26,13 @@ pub fn generate_api_key() -> String {
         .collect()
 }
 
-/// Hash an API key using Argon2
-pub fn hash_api_key(key: &str) -> Result<String> {
-    let salt = SaltString::generate(&mut OsRng);
-    let argon2 = Argon2::default();
-    let password_hash = argon2
-        .hash_password(key.as_bytes(), &salt)
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("Failed to hash API key: {}", e)))?;
-    Ok(password_hash.to_string())
-}
-
-/// Verify an API key against a hash
-pub fn verify_api_key(key: &str, hash: &str) -> Result<bool> {
-    use argon2::PasswordVerifier;
-    use argon2::password_hash::PasswordHash;
-
-    let parsed_hash = PasswordHash::new(hash)
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("Invalid hash format: {}", e)))?;
-    
-    Ok(Argon2::default()
-        .verify_password(key.as_bytes(), &parsed_hash)
-        .is_ok())
+/// Hash an API key for storage and lookup.
+///
+/// Unsalted SHA-256 is deliberate: keys are looked up by their hash, so it must
+/// be deterministic, and they are long and random, so a slow password hash
+/// would add nothing.
+pub fn hash_api_key(key: &str) -> String {
+    format!("{:x}", Sha256::digest(key.as_bytes()))
 }
 
 /// Authenticated user extracted from request
@@ -57,13 +43,10 @@ pub struct AuthenticatedUser {
 }
 
 #[async_trait]
-impl<S> FromRequestParts<S> for AuthenticatedUser
-where
-    S: Send + Sync,
-{
+impl FromRequestParts<AppState> for AuthenticatedUser {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self> {
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self> {
         // Extract API key from Authorization header
         let auth_header = parts
             .headers
@@ -76,30 +59,42 @@ where
             .strip_prefix("Bearer ")
             .ok_or_else(|| AppError::Auth("Invalid Authorization header format".to_string()))?;
 
-        // Get database from extensions (added by middleware)
-        let db = parts
-            .extensions
-            .get::<Database>()
-            .ok_or_else(|| AppError::Internal(anyhow::anyhow!("Database not in extensions")))?;
-
-        // Hash the provided key and look it up
-        // Note: In production, consider using a constant-time comparison
-        let key_hash = hash_api_key(api_key)?;
-        
-        let api_key_record = db
-            .get_api_key_by_hash(&key_hash)
-            .await
-            .map_err(|e| AppError::Database(e))?
+        let api_key_record = state
+            .db
+            .get_api_key_by_hash(&hash_api_key(api_key))
+            .await?
             .ok_or_else(|| AppError::Auth("Invalid API key".to_string()))?;
 
         // Update last used timestamp
-        db.update_api_key_last_used(api_key_record.id)
-            .await
-            .map_err(|e| AppError::Database(e))?;
+        state
+            .db
+            .update_api_key_last_used(api_key_record.id)
+            .await?;
 
         Ok(AuthenticatedUser {
             user_id: api_key_record.user_id,
             api_key_id: api_key_record.id,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_is_deterministic_sha256() {
+        // Stored hashes depend on this exact value; changing it revokes all keys
+        assert_eq!(
+            hash_api_key("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn generated_keys_are_long_and_unique() {
+        let key = generate_api_key();
+        assert_eq!(key.len(), 32);
+        assert_ne!(key, generate_api_key());
     }
 }

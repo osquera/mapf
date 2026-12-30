@@ -25,7 +25,6 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 # Authentication
-argon2 = "0.5"
 rand = "0.8"
 sha2 = "0.10"
 
