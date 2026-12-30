@@ -81,6 +81,11 @@ curl http://localhost:3000/api/verify \
 If you raise `MAX_WASM_SIZE_MB`, also raise `MAX_WASM_BYTES` in
 `frontend/src/lib/api/client.ts` and `client_max_body_size` in nginx.
 
+### Scoring
+
+- `cost`: sum over agents of the timestep at which each reaches its goal for good. Waiting on the way counts, staying at the goal afterwards doesn't
+- `makespan`: the latest of those timesteps
+
 ## Docker Deployment
 
 ```bash

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import MapViewer from '$lib/components/MapViewer.svelte';
+	import { arrivalTime, makespan } from '$lib/cost';
 	import { parseMap, parseScenario } from '$lib/parser';
 	import { SolverRunner } from '$lib/solver';
 	import { backendClient, type VerifyResponse } from '$lib/api';
@@ -480,8 +481,9 @@ map
 				{#if solverResult.solution?.paths}
 					<p>Paths: {solverResult.solution.paths.length}</p>
 					<p>Total cost: {solverResult.solution.cost}</p>
+					<p>Makespan: {makespan(solverResult.solution.paths)}</p>
 					{#each solverResult.solution.paths as path, i}
-						<p class="path-info">Agent {i + 1}: {path.steps.length} steps</p>
+						<p class="path-info">Agent {i + 1}: {arrivalTime(path)} steps</p>
 					{/each}
 				{/if}
 			{/if}
@@ -498,10 +500,10 @@ map
 						<p><strong>Instructions:</strong> {backendResult.stats.instruction_count.toLocaleString()}</p>
 					{/if}
 					<p>Server time: {backendResult.stats.execution_time_ms} ms</p>
-					{#if backendResult.stats.cost}
+					{#if backendResult.stats.cost !== null}
 						<p>Cost: {backendResult.stats.cost}</p>
 					{/if}
-					{#if backendResult.stats.makespan}
+					{#if backendResult.stats.makespan !== null}
 						<p>Makespan: {backendResult.stats.makespan}</p>
 					{/if}
 					{#if backendResult.error}

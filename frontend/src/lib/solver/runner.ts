@@ -1,6 +1,7 @@
 // SolverRunner: Manages Web Worker execution of WASM solvers
 
 import type { GridMap, Coordinate, Path, Solution, SolverResult, SolverStats } from '$lib/types';
+import { sumOfCosts } from '$lib/cost';
 import { validateSolution, type ValidationResult } from '$lib/validation';
 
 export interface SolverRunnerConfig {
@@ -35,7 +36,6 @@ export interface WorkerResponse {
 	data?: {
 		info?: string;
 		paths?: Path[];
-		cost?: number;
 		nodesExpanded?: number;
 		timeUs?: number;
 	};
@@ -158,7 +158,7 @@ export class SolverRunner {
 
 			const solution: Solution = {
 				paths,
-				cost: response.data?.cost ?? 0
+				cost: sumOfCosts(paths)
 			};
 
 			const stats: SolverStats = {

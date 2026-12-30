@@ -14,6 +14,7 @@ export interface Path {
 /** Result of solving a MAPF instance */
 export interface Solution {
 	paths: Path[];
+	/** Sum of costs, see cost.ts */
 	cost: number;
 }
 

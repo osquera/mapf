@@ -185,14 +185,10 @@ pub async fn verify(
 
     // Calculate cost and makespan if valid
     let (cost, makespan) = if validation_result.valid {
-        let cost: i64 = solution.paths.iter().map(|p| p.steps.len() as i64).sum();
-        let makespan: i64 = solution
-            .paths
-            .iter()
-            .map(|p| p.steps.len() as i64)
-            .max()
-            .unwrap_or(0);
-        (Some(cost), Some(makespan))
+        (
+            Some(validation::sum_of_costs(&solution.paths)),
+            Some(validation::makespan(&solution.paths)),
+        )
     } else {
         (None, None)
     };
@@ -260,14 +256,11 @@ pub async fn submit(
             validation::validate_solution(solution, &grid_map, &req.starts, &req.goals);
 
         if validation_result.valid {
-            let cost: i64 = solution.paths.iter().map(|p| p.steps.len() as i64).sum();
-            let makespan: i64 = solution
-                .paths
-                .iter()
-                .map(|p| p.steps.len() as i64)
-                .max()
-                .unwrap_or(0);
-            (Some(cost), Some(makespan), None)
+            (
+                Some(validation::sum_of_costs(&solution.paths)),
+                Some(validation::makespan(&solution.paths)),
+                None,
+            )
         } else {
             let error_summary = validation_result
                 .errors

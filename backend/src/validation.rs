@@ -314,9 +314,72 @@ pub fn validate_solution(
     }
 }
 
+/// Timestep at which an agent reaches its final cell for good. Waiting along the
+/// way counts; staying at the goal afterwards doesn't.
+fn arrival_time(path: &Path) -> i64 {
+    let goal = path.steps.last();
+    path.steps
+        .iter()
+        .rposition(|step| Some(step) != goal)
+        .map_or(0, |t| t as i64 + 1)
+}
+
+/// Sum of all agents' arrival times. Must match `sumOfCosts` in cost.ts.
+pub fn sum_of_costs(paths: &[Path]) -> i64 {
+    paths.iter().map(arrival_time).sum()
+}
+
+/// Arrival time of the last agent. Must match `makespan` in cost.ts.
+pub fn makespan(paths: &[Path]) -> i64 {
+    paths.iter().map(arrival_time).max().unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Same cases as frontend/src/lib/cost.test.ts
+    #[test]
+    fn scores_paths() {
+        let cases: &[(&str, &[&[(i32, i32)]], i64, i64)] = &[
+            ("no agents", &[], 0, 0),
+            ("already at goal", &[&[(0, 0)]], 0, 0),
+            (
+                "staying at goal is free",
+                &[&[(0, 0), (1, 0), (1, 0), (1, 0)]],
+                1,
+                1,
+            ),
+            (
+                "waiting on the way counts",
+                &[&[(0, 0), (0, 0), (1, 0)]],
+                2,
+                2,
+            ),
+            (
+                "leaving the goal and returning counts",
+                &[&[(0, 0), (1, 0), (0, 0)]],
+                2,
+                2,
+            ),
+            (
+                "sums agents",
+                &[&[(0, 0), (1, 0)], &[(0, 2), (1, 2), (2, 2)]],
+                3,
+                2,
+            ),
+        ];
+        for (name, paths, cost, span) in cases {
+            let paths: Vec<Path> = paths
+                .iter()
+                .map(|steps| Path {
+                    steps: steps.iter().map(|&(x, y)| coord(x, y)).collect(),
+                })
+                .collect();
+            assert_eq!(sum_of_costs(&paths), *cost, "{name}");
+            assert_eq!(makespan(&paths), *span, "{name}");
+        }
+    }
 
     #[test]
     fn test_cardinal_moves() {

@@ -23,7 +23,8 @@ interface types {
     record solution {
         /// One path per agent, in the same order as the input.
         paths: list<path>,
-        /// Total cost (sum of path lengths or makespan, depending on metric).
+        /// Sum over agents of the timestep at which each reaches its goal for
+        /// good. Informational: the arena computes the score from the paths.
         cost: u64,
     }
 

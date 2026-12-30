@@ -29,7 +29,6 @@ interface WorkerResponse {
 	data?: {
 		info?: string;
 		paths?: { steps: Coordinate[] }[];
-		cost?: number;
 		nodesExpanded?: number;
 		timeUs?: number;
 	};
@@ -215,7 +214,6 @@ async function handleSolve(
 	const startTime = performance.now();
 
 	let paths: { steps: Coordinate[] }[] = [];
-	let cost = 0;
 	let nodesExpanded = 0;
 
 	if (solverMode === 'bindgen') {
@@ -239,12 +237,6 @@ async function handleSolve(
 		const solution = currentSolver!.solve(starts, goals);
 		
 		paths = parseFlattenedPaths(solution.paths);
-		
-		// Use makespan as cost
-		cost = paths.reduce((max, path) => {
-			const pathCost = Math.max(0, path.steps.length - 1);
-			return Math.max(max, pathCost);
-		}, 0);
 		
 		nodesExpanded = Number(solution.nodes_expanded);
 		solution.free();
@@ -283,16 +275,6 @@ async function handleSolve(
 			}
 			const sol = result.val;
 			paths = sol.paths; // Already structured: list<path> -> { steps: list<coordinate> }[]
-			cost = Number(sol.cost);
-			
-			// If Component doesn't return Makespan by default but SumOfCosts, we might need to recalculate
-			// But the WIT defines `cost` in the record. We trust the solver or recalculate.
-			// Let's recalculate Makespan for consistency if we want
-			const calculatedMakespan = paths.reduce((max, path) => {
-				const pathCost = Math.max(0, path.steps.length - 1);
-				return Math.max(max, pathCost);
-			}, 0);
-			cost = calculatedMakespan;
 			
 			// Stats?
 			const stats = wasmModule.get_stats ? wasmModule.get_stats() : null;
@@ -303,7 +285,6 @@ async function handleSolve(
 			// Direct return (if no error variant used, but we used result<...>)
 			// Fallback if binding differs
 			paths = result.paths;
-			cost = Number(result.cost);
 		}
 	}
 
@@ -311,7 +292,6 @@ async function handleSolve(
 
 	sendResponse(id, {
 		paths,
-		cost,
 		nodesExpanded,
 		timeUs: Math.round((endTime - startTime) * 1000)
 	});
