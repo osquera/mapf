@@ -1,0 +1,4 @@
+backend/.env
+target
+**/node_modules
+.git

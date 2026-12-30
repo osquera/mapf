@@ -219,9 +219,9 @@ tasks:
   # ============ Docker/Deployment ============
   docker:build:
     desc: Build backend Docker image
-    dir: '{{.BACKEND_DIR}}'
     cmds:
-      - docker build -t mapf-server:latest .
+      # The image needs the whole workspace, so build from the repo root
+      - docker build -t mapf-server:latest -f backend/Dockerfile .
 
   docker:run:
     desc: Run backend with docker-compose

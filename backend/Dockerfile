@@ -1,5 +1,5 @@
 # Multi-stage build for Rust backend
-FROM rust:1.76-slim AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /app
 
@@ -10,13 +10,13 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy workspace files
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY solvers ./solvers
 COPY backend ./backend
 
 # Build backend in release mode
 WORKDIR /app/backend
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # Runtime stage
 FROM debian:bookworm-slim
