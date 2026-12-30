@@ -1,13 +1,29 @@
 /// WASM Component Model executor using wasmtime
 /// Loads and executes MAPF solvers with instruction counting and timeout
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::*;
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiView};
 
-use crate::validation::{Coordinate, GridMap, Solution};
+use crate::validation::{Coordinate, GridMap, Path, Solution};
+
+/// Host bindings generated from the published solver contract, so the export
+/// path and types always match what solvers are asked to implement.
+mod bindings {
+    wasmtime::component::bindgen!({
+        path: "../solvers/wit",
+        world: "mapf-solver",
+        async: true,
+    });
+}
+
+use bindings::mapf::solver::types as wit;
+
+/// How much fuel a solver may burn before yielding to the async runtime, so a
+/// long solve doesn't block other requests on the same worker thread.
+const FUEL_YIELD_INTERVAL: u64 = 10_000_000;
 
 /// Stats from solver execution
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -37,6 +53,7 @@ impl WasmExecutor {
         // Configure engine with fuel metering for instruction counting
         let mut config = Config::new();
         config.wasm_component_model(true);
+        config.async_support(true);
         config.consume_fuel(true);
         config.epoch_interruption(true);
 
@@ -59,9 +76,14 @@ impl WasmExecutor {
     ) -> Result<SolverResult> {
         let start_time = Instant::now();
 
+        // Convert inputs
+        let starts = to_wit_coordinates(starts).context("Invalid start position")?;
+        let goals = to_wit_coordinates(goals).context("Invalid goal position")?;
+
         // Create store with fuel
-        let mut store = Store::new(&self.engine, ServerWasiState::new()?);
+        let mut store = Store::new(&self.engine, ServerWasiState::new());
         store.set_fuel(self.fuel_limit)?;
+        store.fuel_async_yield_interval(Some(FUEL_YIELD_INTERVAL))?;
         store.set_epoch_deadline(1);
 
         // Start epoch thread for timeout
@@ -80,105 +102,103 @@ impl WasmExecutor {
         let mut linker = Linker::new(&self.engine);
         wasmtime_wasi::add_to_linker_async(&mut linker)?;
 
-        // Instantiate component
-        let instance = linker
-            .instantiate_async(&mut store, &component)
-            .await
-            .context("Failed to instantiate component")?;
-
-        // Get the solve function
-        // Based on mapf-solver.wit: solve(map-data, width, height, starts, goals) -> result<solution, string>
-        let solve_fn = instance
-            .get_typed_func::<(Vec<u8>, u32, u32, Vec<(i32, i32)>, Vec<(i32, i32)>), (Result<Vec<Vec<(i32, i32)>>, String>,)>(&mut store, "solve")
-            .context("Failed to get solve function")?;
-
-        // Convert inputs
-        let map_data = map.tiles.clone();
-        let starts_tuples: Vec<(i32, i32)> = starts.iter().map(|c| (c.x, c.y)).collect();
-        let goals_tuples: Vec<(i32, i32)> = goals.iter().map(|c| (c.x, c.y)).collect();
-
-        // Call solver
-        let result = solve_fn
-            .call_async(
-                &mut store,
-                (map_data, map.width, map.height, starts_tuples, goals_tuples),
-            )
-            .await;
+        // Instantiate and call the solver. Both run guest code, so both can trap.
+        let result = async {
+            let solver = bindings::MapfSolver::instantiate_async(&mut store, &component, &linker)
+                .await
+                .context("Failed to instantiate component")?;
+            solver
+                .mapf_solver_solver()
+                .call_solve(
+                    &mut store,
+                    &map.tiles,
+                    map.width,
+                    map.height,
+                    &starts,
+                    &goals,
+                )
+                .await
+        }
+        .await;
 
         let execution_time_ms = start_time.elapsed().as_millis() as u64;
         let fuel_consumed = self.fuel_limit - store.get_fuel().unwrap_or(0);
 
-        // Handle result
-        match result {
-            Ok((solver_result,)) => match solver_result {
-                Ok(paths) => {
-                    // Convert paths to Solution
-                    let solution = Solution {
-                        paths: paths
-                            .into_iter()
-                            .map(|path| crate::validation::Path {
-                                steps: path
-                                    .into_iter()
-                                    .map(|(x, y)| Coordinate { x, y })
-                                    .collect(),
-                            })
-                            .collect(),
-                    };
-
-                    Ok(SolverResult {
-                        solution: Some(solution),
-                        error: None,
-                        stats: SolverStats {
-                            instruction_count: Some(fuel_consumed),
-                            execution_time_ms,
-                            fuel_consumed: Some(fuel_consumed),
-                        },
-                    })
+        let (solution, error) = match result {
+            Ok(Ok(solution)) => (Some(from_wit_solution(solution)), None),
+            Ok(Err(err_msg)) => (None, Some(err_msg)),
+            Err(e) => match e.downcast_ref::<Trap>() {
+                Some(Trap::Interrupt) => (
+                    None,
+                    Some(format!("Solver timeout after {}s", timeout.as_secs())),
+                ),
+                Some(Trap::OutOfFuel) => {
+                    (None, Some("Solver exceeded instruction limit".to_string()))
                 }
-                Err(err_msg) => Ok(SolverResult {
-                    solution: None,
-                    error: Some(err_msg),
-                    stats: SolverStats {
-                        instruction_count: Some(fuel_consumed),
-                        execution_time_ms,
-                        fuel_consumed: Some(fuel_consumed),
-                    },
-                }),
+                Some(trap) => (None, Some(format!("Execution error: {}", trap))),
+                // Not a trap: the component doesn't implement the contract
+                None => return Err(e),
             },
-            Err(e) => {
-                let error_msg = if e.to_string().contains("epoch") {
-                    format!("Solver timeout after {}s", timeout.as_secs())
-                } else if e.to_string().contains("fuel") {
-                    "Solver exceeded instruction limit".to_string()
-                } else {
-                    format!("Execution error: {}", e)
-                };
+        };
 
-                Ok(SolverResult {
-                    solution: None,
-                    error: Some(error_msg),
-                    stats: SolverStats {
-                        instruction_count: Some(fuel_consumed),
-                        execution_time_ms,
-                        fuel_consumed: Some(fuel_consumed),
-                    },
-                })
-            }
-        }
+        Ok(SolverResult {
+            solution,
+            error,
+            stats: SolverStats {
+                instruction_count: Some(fuel_consumed),
+                execution_time_ms,
+                fuel_consumed: Some(fuel_consumed),
+            },
+        })
+    }
+}
+
+fn to_wit_coordinates(coords: &[Coordinate]) -> Result<Vec<wit::Coordinate>> {
+    coords
+        .iter()
+        .map(|c| {
+            Ok(wit::Coordinate {
+                x: u32::try_from(c.x)?,
+                y: u32::try_from(c.y)?,
+            })
+        })
+        .collect()
+}
+
+/// Coordinates too large for `i32` saturate, so validation reports them as out
+/// of bounds instead of seeing a wrapped value.
+fn from_wit_solution(solution: wit::Solution) -> Solution {
+    let to_i32 = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    Solution {
+        paths: solution
+            .paths
+            .into_iter()
+            .map(|path| Path {
+                steps: path
+                    .steps
+                    .into_iter()
+                    .map(|c| Coordinate {
+                        x: to_i32(c.x),
+                        y: to_i32(c.y),
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
 /// WASI state for the component
 struct ServerWasiState {
     ctx: WasiCtx,
+    table: ResourceTable,
 }
 
 impl ServerWasiState {
-    fn new() -> Result<Self> {
-        let ctx = WasiCtxBuilder::new()
-            .inherit_stdio()
-            .build();
-        Ok(Self { ctx })
+    fn new() -> Self {
+        Self {
+            ctx: WasiCtxBuilder::new().inherit_stdio().build(),
+            table: ResourceTable::new(),
+        }
     }
 }
 
@@ -188,7 +208,7 @@ impl WasiView for ServerWasiState {
     }
 
     fn table(&mut self) -> &mut ResourceTable {
-        unimplemented!("Resource table not needed for basic execution")
+        &mut self.table
     }
 }
 
@@ -200,5 +220,89 @@ mod tests {
     fn test_executor_creation() {
         let executor = WasmExecutor::new(30, 10_000_000_000);
         assert!(executor.is_ok());
+    }
+
+    /// Prebuilt `solvers/mapf-test-component`: every agent waits at its start.
+    const TEST_COMPONENT: &[u8] =
+        include_bytes!("../../solvers/mapf-test-component/component.wasm");
+
+    fn coord(x: i32, y: i32) -> Coordinate {
+        Coordinate { x, y }
+    }
+
+    async fn run(executor: &WasmExecutor, starts: &[Coordinate]) -> Result<SolverResult> {
+        let map = GridMap {
+            width: 4,
+            height: 4,
+            tiles: vec![1; 16],
+        };
+        executor.execute(TEST_COMPONENT, &map, starts, starts).await
+    }
+
+    #[tokio::test]
+    async fn runs_component_and_returns_paths() {
+        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        let result = run(&executor, &[coord(1, 2), coord(3, 0)]).await.unwrap();
+
+        assert_eq!(result.error, None);
+        let paths: Vec<Vec<(i32, i32)>> = result
+            .solution
+            .unwrap()
+            .paths
+            .iter()
+            .map(|p| p.steps.iter().map(|c| (c.x, c.y)).collect())
+            .collect();
+        assert_eq!(paths, vec![vec![(1, 2), (1, 2)], vec![(3, 0), (3, 0)]]);
+    }
+
+    #[tokio::test]
+    async fn instruction_count_is_deterministic() {
+        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        let first = run(&executor, &[coord(1, 2)]).await.unwrap().stats;
+        let second = run(&executor, &[coord(1, 2)]).await.unwrap().stats;
+
+        assert!(first.instruction_count.unwrap() > 0);
+        assert_eq!(first.instruction_count, second.instruction_count);
+    }
+
+    #[tokio::test]
+    async fn reports_instruction_limit() {
+        let executor = WasmExecutor::new(30, 1).unwrap();
+        let result = run(&executor, &[coord(1, 2)]).await.unwrap();
+
+        assert!(result.solution.is_none());
+        assert_eq!(
+            result.error.as_deref(),
+            Some("Solver exceeded instruction limit")
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_timeout() {
+        // The deadline passes while the component is still compiling
+        let executor = WasmExecutor::new(0, 1_000_000_000).unwrap();
+        let result = run(&executor, &[coord(1, 2)]).await.unwrap();
+
+        assert!(result.solution.is_none());
+        assert_eq!(result.error.as_deref(), Some("Solver timeout after 0s"));
+    }
+
+    #[tokio::test]
+    async fn rejects_negative_coordinates() {
+        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        assert!(run(&executor, &[coord(-1, 0)]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_component_without_solver_export() {
+        let executor = WasmExecutor::new(30, 1_000_000_000).unwrap();
+        // Header of a valid but empty component
+        let empty = b"\0asm\x0d\0\x01\0";
+        let map = GridMap {
+            width: 1,
+            height: 1,
+            tiles: vec![1],
+        };
+        assert!(executor.execute(empty, &map, &[], &[]).await.is_err());
     }
 }
