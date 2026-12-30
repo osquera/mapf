@@ -62,7 +62,8 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 
 - **POST /api/submit** - Submit verified solver to leaderboard
   - Header: `Authorization: Bearer <api_key>`
-  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, map_name: string, scenario_id: string, map: MapData, starts: Coordinate[], goals: Coordinate[] }`
+  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, map_name: string, scenario_id: string, num_agents: number }`
+  - The server runs the first `num_agents` agents of its own copy of the scenario, e.g. `empty-8-8.map` with `scen-even/empty-8-8-even-1.scen`
   - Returns: Submission ID and verification ID
 
 ### Solver uploads
@@ -106,6 +107,7 @@ backend/
 │   ├── config.rs         # Configuration
 │   ├── db.rs             # Database models & queries
 │   ├── auth.rs           # API key authentication
+│   ├── benchmark.rs      # Loads ranked levels from the server's own maps
 │   ├── validation.rs     # MAPF solution validation (ported from TS)
 │   ├── executor.rs       # Wasmtime Component Model executor
 │   └── api/

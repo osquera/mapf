@@ -184,6 +184,8 @@ User=mapf
 Group=mapf
 WorkingDirectory=/opt/mapf
 Environment="DATABASE_URL=postgres://mapf:password@localhost/mapf_arena"
+# Copy maps/mapf-map from the repo here
+Environment="MAPS_DIR=/opt/mapf/maps"
 Environment="SERVER_PORT=3000"
 Environment="RUST_LOG=info,mapf_server=debug"
 ExecStart=/opt/mapf/mapf-server

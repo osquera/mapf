@@ -16,6 +16,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod api;
 mod auth;
+mod benchmark;
 mod config;
 mod db;
 mod error;
@@ -39,6 +40,11 @@ async fn main() -> anyhow::Result<()> {
     // Load configuration
     dotenvy::dotenv().ok();
     let config = Config::from_env()?;
+    anyhow::ensure!(
+        config.maps_dir.is_dir(),
+        "MAPS_DIR {} is not a directory",
+        config.maps_dir.display()
+    );
 
     // Connect to database
     let db = Database::connect(&config.database_url).await?;

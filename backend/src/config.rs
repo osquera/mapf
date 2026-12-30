@@ -1,4 +1,4 @@
-use std::env;
+use std::{env, path::PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -10,6 +10,8 @@ pub struct Config {
     pub solver_timeout_secs: u64,
     pub solver_instruction_limit: u64,
     pub solver_memory_mb: usize,
+    /// Directory with the MovingAI `.map` files and their `scen-even/` scenarios
+    pub maps_dir: PathBuf,
 }
 
 /// Room for the JSON part of a solver upload. The largest benchmark map
@@ -50,6 +52,9 @@ impl Config {
             solver_memory_mb: env::var("SOLVER_MEMORY_MB")
                 .unwrap_or_else(|_| "512".to_string())
                 .parse()?,
+            maps_dir: env::var("MAPS_DIR")
+                .unwrap_or_else(|_| "../maps/mapf-map".to_string())
+                .into(),
         })
     }
 }

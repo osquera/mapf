@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     auth::AuthenticatedUser,
+    benchmark,
     error::{AppError, Result},
     executor::WasmExecutor,
     validation::{self, Coordinate, GridMap},
@@ -55,9 +56,8 @@ pub struct SubmitRequest {
     pub solver_name: String,
     pub map_name: String,
     pub scenario_id: String,
-    pub map: MapData,
-    pub starts: Vec<Coordinate>,
-    pub goals: Vec<Coordinate>,
+    /// The solver gets the first this many agents of the scenario
+    pub num_agents: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -224,7 +224,14 @@ pub async fn submit(
         ));
     }
 
-    let grid_map = parse_problem(req.map, &req.starts, &req.goals)?;
+    // Ranked levels come from the server's own files, never from the client
+    let problem = benchmark::load(
+        &state.config.maps_dir,
+        &req.map_name,
+        &req.scenario_id,
+        req.num_agents,
+    )
+    .await?;
 
     // Hash WASM for deduplication
     let mut hasher = Sha256::new();
@@ -246,14 +253,14 @@ pub async fn submit(
     .map_err(|e| AppError::WasmExecution(format!("Failed to create executor: {}", e)))?;
 
     let solver_result = executor
-        .execute(&wasm_bytes, &grid_map, &req.starts, &req.goals)
+        .execute(&wasm_bytes, &problem.map, &problem.starts, &problem.goals)
         .await
         .map_err(|e| AppError::WasmExecution(format!("Execution failed: {}", e)))?;
 
     let valid = solver_result.error.is_none();
     let (cost, makespan, error_message) = if let Some(solution) = &solver_result.solution {
         let validation_result =
-            validation::validate_solution(solution, &grid_map, &req.starts, &req.goals);
+            validation::validate_solution(solution, &problem.map, &problem.starts, &problem.goals);
 
         if validation_result.valid {
             (
@@ -281,7 +288,7 @@ pub async fn submit(
             submission.id,
             &req.map_name,
             &req.scenario_id,
-            req.starts.len() as i32,
+            problem.starts.len() as i32,
             valid && cost.is_some(),
             cost,
             makespan,

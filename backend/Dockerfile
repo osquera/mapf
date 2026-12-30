@@ -35,6 +35,10 @@ COPY --from=builder /app/target/release/mapf-server /app/mapf-server
 # Copy migrations
 COPY backend/migrations /app/migrations
 
+# Copy benchmark maps, used to run leaderboard submissions
+COPY maps/mapf-map /app/maps
+ENV MAPS_DIR=/app/maps
+
 # Expose port
 EXPOSE 3000
 

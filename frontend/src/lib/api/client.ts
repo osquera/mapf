@@ -28,16 +28,13 @@ export interface VerifyResponse {
 
 export interface SubmitRequest {
 	solver_name: string;
+	/** For example `empty-8-8.map`, as in `maps/index.json` */
 	map_name: string;
+	/** For example `scen-even/empty-8-8-even-1.scen` */
 	scenario_id: string;
+	/** The solver gets the first this many agents of the scenario */
+	num_agents: number;
 	wasmBytes: Uint8Array;
-	map: {
-		width: number;
-		height: number;
-		tiles: number[];
-	};
-	starts: Coordinate[];
-	goals: Coordinate[];
 }
 
 export interface SubmitResponse {
