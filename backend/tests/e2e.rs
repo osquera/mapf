@@ -273,8 +273,8 @@ async fn ranks_submitted_solvers() {
 
     // The ranked score is the average over all levels
     let results = good["results"].as_array().unwrap();
-    assert_eq!(results.len(), 30);
-    let average = results.iter().map(|r| r["score"].as_f64().unwrap()).sum::<f64>() / 30.0;
+    assert_eq!(results.len(), 28);
+    let average = results.iter().map(|r| r["score"].as_f64().unwrap()).sum::<f64>() / 28.0;
     assert!((board["entries"][0]["score"].as_f64().unwrap() - average).abs() < 1e-4);
     // Being in one group's ranking doesn't put a solver in the overall one
     assert!(users(&arena.get("/api/leaderboard").await).is_empty());
@@ -330,7 +330,7 @@ async fn recovers_from_crashed_workers() {
     arena.crash_worker(1).await;
     arena.start_workers(1);
     let status = arena.finished(submission).await;
-    assert_eq!(status["results"].as_array().unwrap().len(), 30);
+    assert_eq!(status["results"].as_array().unwrap().len(), 28);
     assert!(status["levels_solved"].as_u64() > Some(0));
     arena.delete().await;
 }
@@ -387,7 +387,7 @@ async fn releases_new_levels() {
     let summary = |e: &&Value| json!([e["username"], e["version"], e["rank"], e["levels"]]);
     assert_eq!(
         earlier.iter().map(summary).collect::<Vec<_>>(),
-        [json!(["u3", 1, 4, 30]), json!(["u4", 1, 5, 30]), json!(["u5", 1, 6, 30])]
+        [json!(["u3", 1, 4, 28]), json!(["u4", 1, 5, 28]), json!(["u5", 1, 6, 28])]
     );
     assert_eq!(arena.get("/api/leaderboard?suite=empty&version=1").await, old_board);
     let old_files = "SELECT COUNT(*) FROM solver_submissions WHERE version = 1 AND wasm IS NOT NULL";

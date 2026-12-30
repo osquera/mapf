@@ -20,9 +20,16 @@ const VERSIONS: &[Version] = &[
     Version {
         groups: GROUPS_V1,
         agent_counts: |map| match map {
-            // The smallest map has only 32 agents per scenario
-            "empty-8-8" => &[2, 10, 30],
-            _ => &[2, 10, 30, 90],
+            // Limited by the number of agents in the map's scenarios
+            "empty-8-8" => &[10, 30],
+            "empty-16-16" | "random-32-32-10" | "random-32-32-20" | "random-64-64-10"
+            | "random-64-64-20" | "room-32-32-4" | "maze-32-32-2" | "maze-32-32-4" | "den312d" => {
+                &[10, 30, 90]
+            }
+            "empty-48-48" | "maze-128-128-1" | "maze-128-128-2" | "maze-128-128-10"
+            | "warehouse-20-40-10-2-2" | "Paris_1_256" | "brc202d" | "lak303d" | "orz900d"
+            | "w_woundedcoast" => &[10, 30, 90, 300, 1000],
+            _ => &[10, 30, 90, 300],
         },
     },
     #[cfg(feature = "e2e")]
@@ -169,6 +176,20 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn version_1_uses_every_agent_count_that_fits() {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../maps/mapf-map"));
+        for ladder in find(1, ALL).unwrap().ladders {
+            let mut fits = Vec::new();
+            for n in [10, 30, 90, 300, 1000] {
+                if crate::benchmark::load(dir, &ladder.map_name, &ladder.scenario_id, n).await.is_ok() {
+                    fits.push(n);
+                }
+            }
+            assert_eq!(ladder.agent_counts, fits, "{}", ladder.scenario_id);
+        }
+    }
+
     #[test]
     fn all_covers_every_map_once() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../maps/mapf-map");
@@ -194,6 +215,6 @@ mod tests {
             let suites = serde_json::to_string(&list(v)).unwrap();
             format!("{:x}", Sha256::digest(suites))[..16].to_string()
         };
-        assert_eq!(digest(1), "64d5e504f32dfb35");
+        assert_eq!(digest(1), "7b9850062a5e1a96");
     }
 }

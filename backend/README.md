@@ -128,7 +128,7 @@ authors have to submit them again to be ranked on new levels.
 - `makespan`: the latest of those timesteps
 
 A suite (`src/suites.rs`) is `all` or one map group. Its levels are two scenarios
-per map with 2, 10, 30 and 90 agents. After a failure, larger agent counts on the
+per map with 10, 30, 90, 300 and 1,000 agents, as far as they fit. After a failure, larger agent counts on the
 same scenario are skipped and count as unsolved.
 
 Each solved level gets up to 100 points (`src/scoring.rs`), an unsolved one 0, and a
