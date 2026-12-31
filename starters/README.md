@@ -45,3 +45,8 @@ cargo run --release -p mapf-server -- test path/to/solver.wasm empty
 The last word is the group of levels: `empty`, `random`, `room`, `maze`, `warehouse`,
 `city` or `game`. Leave it out to run them all, which gives the score you would get on
 the overall leaderboard.
+
+## License
+
+The starters and [mapf-solver.wit](../solvers/wit/mapf-solver.wit) are under the
+[MIT license](LICENSE), so your solver can have any license you like, or stay private.

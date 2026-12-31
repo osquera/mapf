@@ -169,4 +169,5 @@ See [.github/copilot-instructions.md](.github/copilot-instructions.md) for full 
 ## License
 
 [AGPL-3.0](LICENSE): anyone who hosts a modified version must share their source code too.
+The [starter projects](starters/README.md) are under the MIT license, so solvers can have any license.
 
