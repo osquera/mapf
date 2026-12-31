@@ -17,6 +17,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 mod api;
 mod auth;
 mod benchmark;
+mod bounds;
 mod config;
 mod db;
 mod error;

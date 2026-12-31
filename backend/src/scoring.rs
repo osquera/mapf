@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 
 use crate::{
     benchmark::Problem,
+    bounds::Bound,
     validation::{Coordinate, GridMap},
 };
 
@@ -31,15 +32,16 @@ pub struct LevelScore {
 }
 
 impl LevelScore {
-    /// Score a valid solution. `lower_bound` is from the function of that name.
-    pub fn new(cost: i64, instructions: u64, lower_bound: i64) -> Self {
+    /// Score a valid solution
+    pub fn new(cost: i64, instructions: u64, best: Bound) -> Self {
         // A cost of 0 is possible, if every agent starts at its goal
-        let quality = (lower_bound.max(1) as f64 / cost.max(1) as f64).min(1.0);
+        let quality = (best.cost.max(1) as f64 / cost.max(1) as f64).min(1.0);
         let fall_off = |n: f64| (1.0 + n / FAST_INSTRUCTIONS).ln();
         let speed = (1.0 - fall_off(instructions as f64) / fall_off(SLOW_INSTRUCTIONS)).max(0.0);
 
         let points = COST_POINTS * quality + SPEED_POINTS * speed;
-        let optimal = (cost <= lower_bound).then_some(true);
+        let is_best = cost <= best.cost;
+        let optimal = (is_best || best.reachable).then_some(is_best);
         let score = match optimal {
             Some(true) => points + OPTIMAL_POINTS,
             Some(false) => points,
@@ -97,8 +99,12 @@ pub fn lower_bound(problem: &Problem) -> Option<i64> {
 mod tests {
     use super::*;
 
+    fn at_least(cost: i64) -> Bound {
+        Bound { cost, reachable: false }
+    }
+
     fn total(cost: i64, instructions: u64) -> f64 {
-        LevelScore::new(cost, instructions, 100).score
+        LevelScore::new(cost, instructions, at_least(100)).score
     }
 
     #[test]
@@ -107,7 +113,7 @@ mod tests {
         assert!(total(100, 1000) < 100.0);
         assert!(total(101, 0) < 100.0);
         // Agents that start at their goals
-        assert_eq!(LevelScore::new(0, 0, 0).score, 100.0);
+        assert_eq!(LevelScore::new(0, 0, at_least(0)).score, 100.0);
     }
 
     #[test]
@@ -121,8 +127,20 @@ mod tests {
     }
 
     #[test]
+    fn missing_the_known_optimum_costs_the_bonus() {
+        let score = |cost, reachable| LevelScore::new(cost, 0, Bound { cost: 100, reachable });
+        let (missed, unknown) = (score(125, true), score(125, false));
+        assert_eq!((missed.optimal, missed.score.round()), (Some(false), 70.0));
+        assert_eq!((unknown.optimal, unknown.score), (None, 87.5));
+        for reachable in [true, false] {
+            assert_eq!(score(100, reachable).optimal, Some(true));
+            assert_eq!(score(100, reachable).score, 100.0);
+        }
+    }
+
+    #[test]
     fn speed_is_logarithmic() {
-        let speed = |n| LevelScore::new(100, n, 100).speed_score.round();
+        let speed = |n| LevelScore::new(100, n, at_least(100)).speed_score.round();
         assert_eq!(
             [1_000_000, 10_000_000, 100_000_000, 1_000_000_000].map(speed),
             [92.0, 74.0, 50.0, 25.0]

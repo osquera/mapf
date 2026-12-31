@@ -3,6 +3,11 @@ resolver = "2"
 members = [
     "solvers/mapf-core",
     "solvers/mapf-astar",
+    "solvers/mapf-optimal",
     "solvers/mapf-test-component",
     "backend",
 ]
+
+# Its tests are searches, which take minutes without optimisation
+[profile.dev.package.mapf-optimal]
+opt-level = 3

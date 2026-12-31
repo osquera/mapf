@@ -112,8 +112,9 @@ add levels:
 1. Add a version to `VERSIONS` in `src/suites.rs`. Never change one that has been
    released. The files of new maps go in `maps/mapf-map`. If a map has no multi-agent
    scenarios, `solvers/mapf-core/examples/generate_scenarios.rs` makes them.
-2. Deploy. Nothing changes for users yet.
-3. Run `mapf-server release-levels` with the server's settings.
+2. Find their lowest possible costs with `solvers/mapf-optimal`, see its `src/main.rs`.
+3. Deploy. Nothing changes for users yet.
+4. Run `mapf-server release-levels` with the server's settings.
 
 New submissions then use the new version, and the stored solvers are run on it with
 lower priority. The leaderboard keeps showing the old version until they are done.
@@ -141,9 +142,11 @@ suite's score is the average over all its levels:
 | Optimal | 20 | all or nothing |
 | Speed | 30 | 28 at 1 million instructions, 22 at 10 million, 15 at 100 million, 7 at 1 billion, 0 at 10 billion |
 
-The lowest possible cost is the sum of the agents' shortest paths, ignoring each
-other. A solution that matches it is certainly optimal. If one doesn't, we can't
-tell, so the optimal bonus is left out and the other parts are scaled up to 100.
+The lowest possible costs are in `src/bounds.tsv`, found by an exact solver
+(`solvers/mapf-optimal`). It can't solve every level. For the others, the file has a
+cost that no solution can be below. A solution that matches it is certainly optimal.
+If one doesn't, we can't tell, so the optimal bonus is left out and the other parts
+are scaled up to 100.
 
 Scores don't depend on other solvers. Changing the rules only affects new
 submissions, so start over with an empty leaderboard if you do. Solvers submitted to

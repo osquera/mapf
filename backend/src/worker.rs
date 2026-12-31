@@ -7,6 +7,7 @@ use std::{path::Path, time::Duration};
 use crate::{
     api::solver::{ExecutionStats, VerifyRequest, VerifyResponse},
     benchmark::{self, Problem},
+    bounds::{self, Bound},
     config::Config,
     db::{Database, Job, LevelResult},
     executor::WasmExecutor,
@@ -187,7 +188,7 @@ pub async fn climb(
     let mut results = Vec::new();
     let mut failed_at = None;
     for &num_agents in &ladder.agent_counts {
-        let (response, lower_bound) = match failed_at {
+        let (response, best) = match failed_at {
             Some(n) => {
                 let error = format!("Skipped after failing with {} agents", n);
                 (failure(&error), None)
@@ -200,7 +201,7 @@ pub async fn climb(
             failed_at.get_or_insert(num_agents);
         }
         results.push(LevelResult {
-            score: level_score(&response, lower_bound),
+            score: level_score(&response, best),
             ..level_result(ladder, num_agents, &response)
         });
     }
@@ -213,12 +214,19 @@ async fn run_level(
     maps_dir: &Path,
     ladder: &Ladder,
     num_agents: usize,
-) -> anyhow::Result<(VerifyResponse, Option<i64>)> {
+) -> anyhow::Result<(VerifyResponse, Option<Bound>)> {
     let (map, scenario) = (&ladder.map_name, &ladder.scenario_id);
     let problem = benchmark::load(maps_dir, map, scenario, num_agents).await?;
     let response = evaluate(config, wasm, &problem).await?;
-    let lower_bound = response.valid.then(|| scoring::lower_bound(&problem)).flatten();
-    Ok((response, lower_bound))
+    if !response.valid {
+        return Ok((response, None));
+    }
+    let simple = || Some(Bound { cost: scoring::lower_bound(&problem)?, reachable: false });
+    let best = bounds::find(scenario, num_agents).or_else(simple);
+    if response.stats.cost < best.map(|best| best.cost) {
+        tracing::error!("bounds.tsv is wrong for {scenario} with {num_agents} agents");
+    }
+    Ok((response, best))
 }
 
 async fn verify(config: &Config, wasm: &[u8], request: &str) -> anyhow::Result<VerifyResponse> {
@@ -226,9 +234,9 @@ async fn verify(config: &Config, wasm: &[u8], request: &str) -> anyhow::Result<V
     evaluate(config, wasm, &problem).await
 }
 
-fn level_score(response: &VerifyResponse, lower_bound: Option<i64>) -> LevelScore {
-    match (response.stats.cost, response.stats.instruction_count, lower_bound) {
-        (Some(cost), Some(instructions), Some(bound)) => LevelScore::new(cost, instructions, bound),
+fn level_score(response: &VerifyResponse, best: Option<Bound>) -> LevelScore {
+    match (response.stats.cost, response.stats.instruction_count, best) {
+        (Some(cost), Some(instructions), Some(best)) => LevelScore::new(cost, instructions, best),
         _ => LevelScore::default(),
     }
 }
