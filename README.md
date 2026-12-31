@@ -168,5 +168,5 @@ See [.github/copilot-instructions.md](.github/copilot-instructions.md) for full 
 
 ## License
 
-MIT
+[AGPL-3.0](LICENSE): anyone who hosts a modified version must share their source code too.
 

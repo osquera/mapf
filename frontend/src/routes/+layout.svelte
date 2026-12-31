@@ -29,7 +29,10 @@
 	</main>
 
 	<footer>
-		<p>MAPF Arena &copy; 2026</p>
+		<p>
+			MAPF Arena &copy; 2026 &middot;
+			<a href="https://github.com/osquera/mapf">Source code</a> (AGPL-3.0)
+		</p>
 	</footer>
 </div>
 
@@ -77,6 +80,10 @@
 		color: #888;
 		padding: 1rem;
 		text-align: center;
+	}
+
+	footer a {
+		color: inherit;
 	}
 
 	:global(body) {
