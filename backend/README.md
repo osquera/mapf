@@ -107,6 +107,8 @@ solver which breaks out of its sandbox finds nothing to steal or change:
   that process permanently gives up opening files, using the network, starting
   programs and signalling other processes (`src/sandbox.rs`). The runner tests this
   when it starts, and refuses to run solvers if it doesn't work.
+- With Docker Compose, the runner's container uses gVisor, which handles its system
+  calls instead of the real Linux kernel. See [DEPLOYMENT.md](../DEPLOYMENT.md).
 - Inside that process, Wasmtime limits memory, instructions and time.
 
 A solver that breaks out could still send a wrong instruction count, so rerun top

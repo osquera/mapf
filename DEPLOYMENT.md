@@ -81,7 +81,25 @@ EOF
 nano .env
 ```
 
-### 4. Start Services
+### 4. Install gVisor
+
+Solvers run in [gVisor](https://gvisor.dev), which keeps them away from the
+server's Linux kernel. Compose refuses to start the runner without it. Install
+`runsc` with [their instructions](https://gvisor.dev/docs/user_guide/install/), then
+register it with Docker:
+
+```bash
+# The runner and the worker talk through a socket that the runner creates
+sudo runsc install -- --host-uds=create
+sudo systemctl restart docker
+
+# Should print "Starting gVisor..."
+docker run --rm --runtime=runsc debian:bookworm-slim dmesg
+```
+
+Security fixes arrive through normal package updates (`apt upgrade`).
+
+### 5. Start Services
 
 ```bash
 cd /opt/mapf
@@ -195,6 +213,9 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 ```
+
+This setup doesn't use gVisor, so prefer Docker Compose if anyone can upload
+solvers.
 
 Uploaded solvers are handled by two more services: a worker, which knows the
 secrets, and a runner, which executes the solvers and must know none.

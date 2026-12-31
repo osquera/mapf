@@ -83,6 +83,8 @@ services:
   runner:
     image: mapf-server:latest
     command: ["/app/mapf-server", "runner"]
+    # gVisor, so that solvers never reach the real Linux kernel. See DEPLOYMENT.md
+    runtime: ${RUNNER_RUNTIME:-runsc}
     user: mapf-runner
     depends_on:
       - backend
