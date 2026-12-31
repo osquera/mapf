@@ -21,6 +21,16 @@ task dev              # Frontend only (port 5173)
 task dev:backend      # Backend only (port 3000)
 ```
 
+Before you push:
+
+```bash
+task format           # Format all code
+task check            # Formatting, lint and types, like GitHub checks them
+```
+
+Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fedora
+`sudo dnf install rustfmt clippy`.
+
 ## Architecture
 
 ### Frontend (Cloudflare Pages)

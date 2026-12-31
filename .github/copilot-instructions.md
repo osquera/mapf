@@ -21,6 +21,8 @@ Goal: Build mapf.dev, a MAPF arena where researchers upload WASM solvers, get a 
   - `task test:rust`: Cargo tests.
   - `task test:unit`: Vitest.
   - `task test:e2e`: Playwright.
+- **Format**: `task format` (rustfmt + Prettier).
+- **Check**: `task check` (formatting, lint and types, same as CI). Run it before pushing.
 - **Build**: `task build` (builds WASM + Frontend).
   - `task build:wasm`: Compiles Rust solvers to WASM and places artifacts in frontend.
 

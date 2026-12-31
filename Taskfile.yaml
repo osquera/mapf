@@ -95,24 +95,42 @@ tasks:
     cmds:
       - npx playwright test --debug
 
-  # ============ Type Checking & Linting ============
-  check:
-    desc: Run all checks (types, lint)
+  # ============ Formatting, Linting & Types ============
+  format:
+    desc: Format all code
+    deps: [install:frontend]
     cmds:
+      - cargo fmt --all
+      - cmd: npm run format
+        dir: '{{.FRONTEND_DIR}}'
+
+  # The same checks as in .github/workflows/ci.yml
+  check:
+    desc: Check formatting, lint and types, like GitHub does
+    cmds:
+      - task: check:lint
       - task: check:types
       - task: check:rust
+
+  check:lint:
+    desc: Check formatting and lint of the frontend
+    dir: '{{.FRONTEND_DIR}}'
+    deps: [install:frontend]
+    cmds:
+      - npm run lint
 
   check:types:
     desc: Check TypeScript/Svelte types
     dir: '{{.FRONTEND_DIR}}'
+    deps: [install:frontend]
     cmds:
-      - npx svelte-check --tsconfig ./tsconfig.json
+      - npm run check
 
   check:rust:
-    desc: Check Rust code
+    desc: Check formatting and lint of the Rust code
     cmds:
-      - cargo check --workspace
-      - cargo clippy --workspace
+      - cargo fmt --all -- --check
+      - cargo clippy --workspace --all-features -- -D warnings
 
   # ============ Building ============
   

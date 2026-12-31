@@ -278,11 +278,9 @@ cargo test
 # Run the server and workers against a temporary database (needs Docker)
 task test:backend:e2e
 
-# Check code
-cargo clippy
-
-# Format code
-cargo fmt
+# Format and check all code
+task format
+task check
 
 # Run with auto-reload (install cargo-watch)
 cargo watch -x run
