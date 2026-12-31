@@ -15,7 +15,7 @@ tasks:
   dev:
     desc: Start frontend dev server
     dir: '{{.FRONTEND_DIR}}'
-    deps: [prepare:maps]
+    deps: [prepare:maps, install:frontend]
     cmds:
       - npm run dev
 
@@ -187,18 +187,13 @@ tasks:
       - node scripts/prepare-maps.js
 
   setup:backend:
-    desc: Create backend/.env from the example, unless it exists
+    desc: Create backend/.env with a random database password, unless it exists
     dir: '{{.BACKEND_DIR}}'
     status:
       - test -f .env
     cmds:
-      - cmd: cp .env.example .env
-        platforms: [linux, darwin]
-        ignore_error: true
-      - cmd: if not exist .env copy .env.example .env
-        platforms: [windows]
-        ignore_error: true
-      - echo "Backend setup complete. Edit backend/.env with your database credentials."
+      - |-
+        node -e "const fs = require('fs'); const password = require('crypto').randomBytes(24).toString('hex'); fs.writeFileSync('.env', fs.readFileSync('.env.example', 'utf8').replace('CHANGE_ME', password), { mode: 0o600 })"
 
   # ============ Setup ============
   setup:
@@ -213,6 +208,14 @@ tasks:
     cmds:
       - npm install
 
+  install:frontend:
+    internal: true
+    dir: '{{.FRONTEND_DIR}}'
+    status:
+      - test -d node_modules
+    cmds:
+      - task: setup:frontend
+
   setup:playwright:
     desc: Install Playwright browsers
     dir: '{{.FRONTEND_DIR}}'
@@ -223,6 +226,7 @@ tasks:
   db:start:
     desc: Start PostgreSQL in Docker, unless something already listens on its port
     dir: '{{.BACKEND_DIR}}'
+    deps: [setup:backend]
     status:
       - node -e "require('net').connect(5432, 'localhost').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
     cmds:

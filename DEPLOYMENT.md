@@ -65,20 +65,12 @@ cd /opt/mapf
 # Load Docker image
 docker load < mapf-server.tar.gz
 
-# Create .env file
-cat > .env << 'EOF'
-DATABASE_URL=postgres://mapf:CHANGE_ME_PASSWORD@postgres/mapf_arena
-SERVER_HOST=0.0.0.0
-SERVER_PORT=3000
-RUST_LOG=info,mapf_server=debug
+# Create .env with a random database password. Never commit this file
+cat > .env << EOF
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
 CORS_ALLOWED_ORIGINS=https://mapf.dev,https://www.mapf.dev
-MAX_WASM_SIZE_MB=10
-SOLVER_TIMEOUT_SECS=30
-SOLVER_INSTRUCTION_LIMIT=10000000000
 EOF
-
-# Edit .env and change the database password
-nano .env
+chmod 600 .env
 ```
 
 ### 4. Install gVisor
@@ -201,7 +193,7 @@ Type=simple
 User=mapf
 Group=mapf
 WorkingDirectory=/opt/mapf
-Environment="DATABASE_URL=postgres://mapf:password@localhost/mapf_arena"
+Environment="DATABASE_URL=postgres://mapf:YOUR_PASSWORD@localhost/mapf_arena"
 # Copy maps/mapf-map from the repo here
 Environment="MAPS_DIR=/opt/mapf/maps"
 Environment="SERVER_PORT=3000"
@@ -366,7 +358,7 @@ Rebuild and redeploy frontend to Cloudflare Pages.
 
 ## Security Checklist
 
-- [x] Change default PostgreSQL password
+- [x] Random PostgreSQL password in `.env`, readable only by you
 - [x] Enable firewall (ufw)
 - [x] Set up HTTPS with certbot
 - [x] Configure CORS for your domain only
@@ -403,7 +395,7 @@ docker-compose exec postgres psql -U mapf -d mapf_arena -c "SELECT 1;"
 # Check container stats
 docker stats
 
-# Adjust solver limits in .env
+# Adjust solver limits in docker-compose.yml
 # Reduce SOLVER_INSTRUCTION_LIMIT or SOLVER_TIMEOUT_SECS
 ```
 
@@ -426,17 +418,17 @@ command:
 
 ### Backend
 
-Adjust limits in `.env`:
+Adjust limits under `environment` in `docker-compose.yml`:
 
-```env
+```yaml
 # Reduce if memory constrained
-SOLVER_INSTRUCTION_LIMIT=5000000000
+SOLVER_INSTRUCTION_LIMIT: 5000000000
 
 # Reduce timeout for faster feedback
-SOLVER_TIMEOUT_SECS=15
+SOLVER_TIMEOUT_SECS: 15
 
 # Limit WASM size
-MAX_WASM_SIZE_MB=5
+MAX_WASM_SIZE_MB: 5
 ```
 
 ## Support
