@@ -415,6 +415,53 @@ async fn releases_new_levels() {
     arena.delete().await;
 }
 
+#[tokio::test]
+async fn holds_suspicious_solvers_for_review() {
+    let mut arena = Arena::start(0, &[]).await;
+    let dir = arena.dir.path().join("secret");
+    let status = arena.command("generate-secret-maps").arg(&dir).status().unwrap();
+    assert!(status.success());
+    arena.settings.push(("SECRET_MAPS_DIR", dir.to_str().unwrap().to_string()));
+
+    // An honest solver passes
+    let (ann, bob) = (arena.register("ann").await, arena.register("bob").await);
+    arena.start_workers(2);
+    let honest = arena.submit(&ann, "plan", "empty").await;
+    assert_eq!(arena.finished(honest).await["under_review"], false);
+    assert!(arena.count("SELECT COUNT(*) FROM secret_results").await > 0);
+
+    // With these limits, nobody does
+    arena.stop_workers();
+    let path = dir.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    manifest["limits"]["max_quality_gap"] = json!(-1.0);
+    std::fs::write(&path, manifest.to_string()).unwrap();
+    arena.start_workers(2);
+    let held = arena.submit(&bob, "plan", "empty").await;
+    let status = arena.finished(held).await;
+    assert_eq!(status["under_review"], true);
+    assert_eq!(status["results"].as_array().unwrap().len(), 28);
+    assert!(!status.to_string().contains("secret"), "tells nothing about the secret maps");
+
+    let level = "/api/leaderboard/level?map_name=empty-8-8.map&num_agents=10\
+                 &scenario_id=scen-even/empty-8-8-even-1.scen";
+    let boards = ["/api/leaderboard?suite=empty", level];
+    for path in boards {
+        assert_eq!(users(&arena.get(path).await), ["ann"]);
+    }
+
+    // Until an admin approves it
+    let review = String::from_utf8(arena.command("review").output().unwrap().stdout).unwrap();
+    assert!(review.contains(&held.to_string()) && !review.contains(&honest.to_string()));
+    let approve = |id: Uuid| arena.command("approve").arg(id.to_string()).status().unwrap().success();
+    assert!(approve(held));
+    assert!(!approve(honest), "it wasn't held");
+    for path in boards {
+        assert_eq!(users(&arena.get(path).await), ["ann", "bob"]);
+    }
+    arena.delete().await;
+}
+
 /// Stands in for GitHub and ORCID. Each code belongs to one account.
 async fn fake_provider() -> String {
     use axum::{

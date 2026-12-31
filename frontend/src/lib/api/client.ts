@@ -105,6 +105,8 @@ export interface SubmissionStatus {
 	solver_name: string;
 	suite: string;
 	completed: boolean;
+	/** Kept off the leaderboard until an admin has looked at it */
+	under_review: boolean;
 	levels: number;
 	levels_done: number;
 	levels_solved: number;

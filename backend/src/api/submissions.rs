@@ -19,8 +19,10 @@ pub struct SubmissionStatus {
     pub suite: String,
     /// Version of the levels
     pub version: i32,
-    /// Whether all levels are done
+    /// Whether all levels and checks are done
     pub completed: bool,
+    /// Whether it is kept off the leaderboard until an admin has looked at it
+    pub under_review: bool,
     pub levels: usize,
     pub levels_done: usize,
     pub levels_solved: usize,
@@ -42,6 +44,7 @@ pub async fn get(
 
     Ok(Json(SubmissionStatus {
         completed: submission.completed_at.is_some(),
+        under_review: submission.review.as_deref() == Some("flagged"),
         levels: suites::find(submission.version, &submission.suite).map_or(0, |s| s.level_count()),
         levels_done: results.len(),
         levels_solved: results.iter().filter(|r| r.valid).count(),

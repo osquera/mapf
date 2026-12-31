@@ -16,6 +16,8 @@ pub struct Config {
     pub maps_dir: PathBuf,
     /// Services whose accounts users can link
     pub oauth_providers: Vec<Provider>,
+    /// Secret maps for the memorisation check; only workers need them
+    pub secret_maps_dir: Option<PathBuf>,
 }
 
 /// Room for the JSON part of a solver upload. The largest benchmark map
@@ -73,6 +75,7 @@ impl Config {
                 .unwrap_or_else(|_| "../maps/mapf-map".to_string())
                 .into(),
             oauth_providers: oauth::from_env(),
+            secret_maps_dir: env::var_os("SECRET_MAPS_DIR").map(PathBuf::from),
         })
     }
 }

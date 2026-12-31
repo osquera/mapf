@@ -161,6 +161,7 @@ test('upload page submits to a suite and shows progress', async ({ page }) => {
 				solver_name: 'mine',
 				suite: 'maze',
 				completed,
+				under_review: false,
 				levels: 2,
 				levels_done: completed ? 2 : 0,
 				levels_solved: completed ? 1 : 0,
@@ -189,6 +190,31 @@ test('upload page submits to a suite and shows progress', async ({ page }) => {
 	await expect(progress).toContainText('2 of 2 levels run, 1 solved');
 	await progress.locator('summary').click();
 	await expect(progress).toContainText('10 agents: Solver timeout');
+});
+
+test('upload page says when a solver is held for review', async ({ page }) => {
+	await mockBackend(page, {
+		'/api/suites': () => suites,
+		'/api/methods': () => methods,
+		'/api/submit': () => ({ submission_id: 'abc', levels: 2 }),
+		'/api/submissions/abc': () => ({
+			solver_name: 'mine',
+			suite: 'all',
+			completed: true,
+			under_review: true,
+			levels: 2,
+			levels_done: 2,
+			levels_solved: 2,
+			results: []
+		})
+	});
+	await page.goto('/upload');
+	await expect(page.getByLabel('Levels')).toBeEnabled(); // loaded
+	await page.locator('input[type="file"]').setInputFiles('static/test-solver.wasm');
+	await page.getByLabel('API key').fill('key');
+	await page.getByRole('button', { name: 'Submit solver' }).click();
+	await expect(page.getByTestId('progress')).toContainText('Held for review');
+	await expect(page.getByTestId('progress')).not.toContainText('Done');
 });
 
 test('pages explain when the backend is unavailable', async ({ page }) => {

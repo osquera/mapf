@@ -58,6 +58,10 @@ services:
       SOLVER_TIMEOUT_SECS: 30
       SOLVER_INSTRUCTION_LIMIT: 10000000000
       SOLVER_MEMORY_MB: 512
+      SECRET_MAPS_DIR: /secret-maps
+    volumes:
+      # Only the worker may see these, see README.md
+      - ${SECRET_MAPS_DIR:-./secret-maps}:/secret-maps:ro
     # At most one core. To reserve a specific one, use e.g. cpuset: "1"
     cpus: 1.0
     mem_limit: 2g

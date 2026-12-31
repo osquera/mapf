@@ -12,7 +12,8 @@ use crate::{
     db::{Database, Job, LevelResult},
     executor::WasmExecutor,
     scoring::{self, LevelScore},
-    suites::Ladder,
+    secret::{self, Manifest, Sample, SecretMap},
+    suites::{Ladder, SubmissionJob},
     validation,
 };
 
@@ -36,11 +37,19 @@ const MAX_ERROR_CHARS: usize = 1000;
 
 pub async fn run(config: Config, db: Database) -> anyhow::Result<()> {
     tracing::info!("Worker started");
+    // Compose mounts an empty folder if no secret maps have been generated
+    let secret = match &config.secret_maps_dir {
+        Some(dir) if dir.join(secret::MANIFEST).exists() => Some(Manifest::load(dir)?),
+        _ => None,
+    };
+    if secret.is_none() {
+        tracing::warn!("No secret maps: submissions are not checked for memorised answers");
+    }
     // Alternate, so neither kind of job can starve the other
     let mut prefer_submissions = true;
     loop {
         prefer_submissions = !prefer_submissions;
-        match run_next(&config, &db, prefer_submissions).await {
+        match run_next(&config, &db, secret.as_ref(), prefer_submissions).await {
             Ok(true) => {}
             Ok(false) => tokio::time::sleep(IDLE_POLL).await,
             Err(e) => {
@@ -56,18 +65,25 @@ pub async fn run(config: Config, db: Database) -> anyhow::Result<()> {
 enum Work {
     Verify(String),
     Ladder(Ladder),
+    SecretCheck(Vec<SecretMap>),
 }
 
 enum Output {
     Verify(VerifyResponse),
     Levels(Vec<LevelResult>),
+    Secret(Vec<Sample>),
 }
 
 impl Work {
-    fn parse(job: &Job) -> anyhow::Result<Self> {
-        Ok(match job.submission_id {
-            None => Work::Verify(job.request.clone()),
-            Some(_) => Work::Ladder(serde_json::from_str(&job.request)?),
+    fn parse(secret: Option<&Manifest>, job: &Job) -> anyhow::Result<Self> {
+        if job.submission_id.is_none() {
+            return Ok(Work::Verify(job.request.clone()));
+        }
+        Ok(match serde_json::from_str(&job.request)? {
+            SubmissionJob::Ladder(ladder) => Work::Ladder(ladder),
+            SubmissionJob::SecretCheck { public_maps } => {
+                Work::SecretCheck(secret.map_or(Vec::new(), |m| m.twins_of(&public_maps)))
+            }
         })
     }
 
@@ -75,6 +91,7 @@ impl Work {
         match self {
             Work::Verify(_) => 1,
             Work::Ladder(ladder) => ladder.agent_counts.len(),
+            Work::SecretCheck(maps) => maps.iter().map(|m| m.agent_counts.len()).sum(),
         }
     }
 
@@ -87,6 +104,15 @@ impl Work {
             Work::Ladder(ladder) => {
                 Output::Levels(climb(config, wasm, &config.maps_dir, ladder).await)
             }
+            Work::SecretCheck(maps) => {
+                let mut samples = Vec::new();
+                for map in maps {
+                    let dir = config.secret_maps_dir.as_deref().unwrap_or(&config.maps_dir);
+                    let results = climb(config, wasm, dir, &secret_ladder(map)).await;
+                    samples.extend(results.into_iter().map(|r| secret_sample(map, r)));
+                }
+                Output::Secret(samples)
+            }
         }
     }
 
@@ -95,6 +121,14 @@ impl Work {
         match self {
             Work::Verify(_) => Output::Verify(failure(error)),
             Work::Ladder(ladder) => Output::Levels(all_failed(ladder, error)),
+            Work::SecretCheck(maps) => Output::Secret(
+                maps.iter()
+                    .flat_map(|map| {
+                        let results = all_failed(&secret_ladder(map), error);
+                        results.into_iter().map(|r| secret_sample(map, r))
+                    })
+                    .collect(),
+            ),
         }
     }
 }
@@ -107,10 +141,32 @@ fn all_failed(ladder: &Ladder, error: &str) -> Vec<LevelResult> {
         .collect()
 }
 
+fn secret_ladder(map: &SecretMap) -> Ladder {
+    Ladder {
+        map_name: map.map_name.clone(),
+        scenario_id: map.scenario_id.clone(),
+        agent_counts: map.agent_counts.clone(),
+    }
+}
+
+/// Keep only the numbers. In particular the error message is dropped, because a
+/// solver could use it to tell its author what the secret map looks like.
+fn secret_sample(map: &SecretMap, result: LevelResult) -> Sample {
+    Sample {
+        twin_map: map.twin_map.clone(),
+        num_agents: result.num_agents,
+        valid: result.valid,
+        cost: result.cost,
+        lower_bound: result.lower_bound,
+        instruction_count: result.instruction_count,
+    }
+}
+
 /// Run one job. Returns false if the queue is empty.
 async fn run_next(
     config: &Config,
     db: &Database,
+    secret: Option<&Manifest>,
     prefer_submissions: bool,
 ) -> anyhow::Result<bool> {
     let Some(job) = db.claim_job(prefer_submissions).await? else {
@@ -118,10 +174,10 @@ async fn run_next(
         return Ok(false);
     };
     tracing::info!("Running job {} (attempt {})", job.id, job.attempts);
-    let work = Work::parse(&job)?;
+    let work = Work::parse(secret, &job)?;
 
     if job.attempts > MAX_ATTEMPTS {
-        finish(db, &job, work.failed("Solver crashed the worker")).await?;
+        finish(db, secret, &job, work.failed("Solver crashed the worker")).await?;
         return Ok(true);
     }
 
@@ -134,7 +190,8 @@ async fn run_next(
     });
 
     let run_limit = Duration::from_secs(config.solver_timeout_secs) + RUN_OVERHEAD;
-    let deadline = tokio::time::sleep(run_limit * work.max_runs() as u32);
+    // There is nothing to run for the check if there are no secret maps
+    let deadline = tokio::time::sleep(run_limit * work.max_runs().max(1) as u32);
     tokio::pin!(deadline);
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
 
@@ -151,24 +208,31 @@ async fn run_next(
             }
             _ = &mut deadline => {
                 // The thread can't be cancelled, so restart to get rid of it
-                finish(db, &job, work.failed("Job took too long")).await?;
+                finish(db, secret, &job, work.failed("Job took too long")).await?;
                 tracing::error!("Job {} is stuck, restarting worker", job.id);
                 std::process::exit(1);
             }
         }
     };
 
-    finish(db, &job, output).await?;
+    finish(db, secret, &job, output).await?;
     Ok(true)
 }
 
-async fn finish(db: &Database, job: &Job, output: Output) -> anyhow::Result<()> {
+async fn finish(
+    db: &Database,
+    secret: Option<&Manifest>,
+    job: &Job,
+    output: Output,
+) -> anyhow::Result<()> {
+    let limits = secret.map(|m| &m.limits);
     let recorded = match output {
         Output::Verify(response) => {
             let response = serde_json::to_string(&response)?;
-            db.finish_job(job, Some(&response), &[]).await?
+            db.finish_job(job, Some(&response), &[], &[], limits).await?
         }
-        Output::Levels(levels) => db.finish_job(job, None, &levels).await?,
+        Output::Levels(levels) => db.finish_job(job, None, &levels, &[], limits).await?,
+        Output::Secret(levels) => db.finish_job(job, None, &[], &levels, limits).await?,
     };
     if recorded {
         tracing::info!("Job {} done", job.id);
@@ -188,7 +252,7 @@ pub async fn climb(
     let mut results = Vec::new();
     let mut failed_at = None;
     for &num_agents in &ladder.agent_counts {
-        let (response, best) = match failed_at {
+        let (response, lower_bound) = match failed_at {
             Some(n) => {
                 let error = format!("Skipped after failing with {} agents", n);
                 (failure(&error), None)
@@ -200,8 +264,14 @@ pub async fn climb(
         if !response.valid {
             failed_at.get_or_insert(num_agents);
         }
+        let simple = lower_bound.map(|cost| Bound { cost, reachable: false });
+        let best = bounds::find(&ladder.scenario_id, num_agents).or(simple);
+        if response.valid && response.stats.cost < best.map(|best| best.cost) {
+            tracing::error!("bounds.tsv is wrong for {} with {num_agents} agents", ladder.scenario_id);
+        }
         results.push(LevelResult {
             score: level_score(&response, best),
+            lower_bound,
             ..level_result(ladder, num_agents, &response)
         });
     }
@@ -214,19 +284,12 @@ async fn run_level(
     maps_dir: &Path,
     ladder: &Ladder,
     num_agents: usize,
-) -> anyhow::Result<(VerifyResponse, Option<Bound>)> {
+) -> anyhow::Result<(VerifyResponse, Option<i64>)> {
     let (map, scenario) = (&ladder.map_name, &ladder.scenario_id);
     let problem = benchmark::load(maps_dir, map, scenario, num_agents).await?;
     let response = evaluate(config, wasm, &problem).await?;
-    if !response.valid {
-        return Ok((response, None));
-    }
-    let simple = || Some(Bound { cost: scoring::lower_bound(&problem)?, reachable: false });
-    let best = bounds::find(scenario, num_agents).or_else(simple);
-    if response.stats.cost < best.map(|best| best.cost) {
-        tracing::error!("bounds.tsv is wrong for {scenario} with {num_agents} agents");
-    }
-    Ok((response, best))
+    let lower_bound = response.valid.then(|| scoring::lower_bound(&problem)).flatten();
+    Ok((response, lower_bound))
 }
 
 async fn verify(config: &Config, wasm: &[u8], request: &str) -> anyhow::Result<VerifyResponse> {
@@ -236,7 +299,9 @@ async fn verify(config: &Config, wasm: &[u8], request: &str) -> anyhow::Result<V
 
 fn level_score(response: &VerifyResponse, best: Option<Bound>) -> LevelScore {
     match (response.stats.cost, response.stats.instruction_count, best) {
-        (Some(cost), Some(instructions), Some(best)) => LevelScore::new(cost, instructions, best),
+        (Some(cost), Some(instructions), Some(best)) if response.valid => {
+            LevelScore::new(cost, instructions, best)
+        }
         _ => LevelScore::default(),
     }
 }
@@ -253,6 +318,7 @@ fn level_result(ladder: &Ladder, num_agents: usize, response: &VerifyResponse) -
         execution_time_ms: response.stats.execution_time_ms as i64,
         error_message: response.error_summary(),
         score: LevelScore::default(),
+        lower_bound: None,
     }
 }
 

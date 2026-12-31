@@ -149,7 +149,8 @@
 		</select>
 	</label>
 	<p class="hint">
-		Solvers submitted to all maps are also ranked in every group.
+		Solvers submitted to all maps are also ranked in every group. We also
+		run each solver on secret maps, to check that it hasn't memorised the public ones.
 	</p>
 	<label>
 		API key
@@ -166,10 +167,14 @@
 		<progress value={submission.levels_done} max={submission.levels}></progress>
 		<p>
 			{submission.levels_done} of {submission.levels} levels run, {submission.levels_solved} solved.
-			{#if submission.completed}
+			{#if submission.under_review}
+				🔍 Held for review: results on the public maps differ a lot from those on our secret maps.
+				It will appear on the leaderboard once approved.
+			{:else if submission.completed}
 				✅ Done, see the <a href="/leaderboard">leaderboard</a>.
 			{:else}
-				⏳ This continues if you leave the page.
+				⏳ {submission.levels_done === submission.levels ? 'Running final checks.' : ''}
+				This continues if you leave the page.
 			{/if}
 		</p>
 		{#if failures.length > 0}

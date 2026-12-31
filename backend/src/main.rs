@@ -26,6 +26,7 @@ mod local_test;
 mod methods;
 mod oauth;
 mod scoring;
+mod secret;
 mod suites;
 mod validation;
 mod worker;
@@ -61,6 +62,12 @@ async fn main() -> anyhow::Result<()> {
         config.maps_dir.display()
     );
 
+    if let ["generate-secret-maps", dir] = args[..] {
+        let count = secret::generate(&config.maps_dir, dir.as_ref())?;
+        println!("Created {count} secret maps in {dir}. Keep them private and back them up.");
+        return Ok(());
+    }
+
     // Connect to database
     let db = Database::connect(&config.database_url).await?;
     
@@ -88,7 +95,22 @@ async fn main() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        _ => anyhow::bail!("Usage: mapf-server [serve | worker | release-levels | test <solver.wasm> [suite]]"),
+        ["review"] => {
+            for s in db.list_flagged().await? {
+                let note = s.review_note.unwrap_or_default();
+                println!("{}  {} by {} ({}): {note}", s.id, s.solver_name, s.username, s.suite);
+            }
+            Ok(())
+        }
+        ["approve", id] => {
+            anyhow::ensure!(db.approve(id.parse()?).await?, "No flagged submission {id}");
+            println!("Approved, it is now on the leaderboard");
+            Ok(())
+        }
+        _ => anyhow::bail!(
+            "Usage: mapf-server [serve | worker | review | approve <submission id> | \
+             generate-secret-maps <directory> | release-levels | test <solver.wasm> [suite]]"
+        ),
     }
 }
 

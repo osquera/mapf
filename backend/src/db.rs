@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::{
     oauth::Identity,
     scoring::LevelScore,
+    secret::{self, Limits, Sample},
     suites::{self, Suite},
 };
 
@@ -69,7 +70,7 @@ pub struct Job {
     pub id: Uuid,
     pub submission_id: Option<Uuid>,
     pub wasm: Vec<u8>,
-    /// A `VerifyRequest`, or a `Ladder` if this is part of a submission
+    /// A `VerifyRequest`, or a `SubmissionJob` if this is part of a submission
     pub request: String,
     pub attempts: i32,
 }
@@ -80,6 +81,7 @@ pub struct Submission {
     pub suite: String,
     pub version: i32,
     pub completed_at: Option<DateTime<Utc>>,
+    pub review: Option<String>,
 }
 
 /// An account elsewhere that a user has proven to be theirs.
@@ -124,6 +126,18 @@ pub struct LevelResult {
     #[serde(flatten)]
     #[sqlx(flatten)]
     pub score: LevelScore,
+    /// Not sent to clients
+    #[serde(skip)]
+    pub lower_bound: Option<i64>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct FlaggedSubmission {
+    pub id: Uuid,
+    pub username: String,
+    pub solver_name: String,
+    pub suite: String,
+    pub review_note: Option<String>,
 }
 
 /// The start of a query on the submissions ranked in a suite, see `bind_suite`.
@@ -152,6 +166,7 @@ const ENTRIES: &str = "scores AS (
         JOIN profiles u ON u.id = s.user_id
         LEFT JOIN scores ON scores.submission_id = s.id
         WHERE s.completed_at IS NOT NULL AND s.suite IN ($3, $4) AND s.version = $5
+          AND COALESCE(s.review = 'flagged', false) = $6
     )";
 
 const SCORE_ORDER: &str = "score DESC, cost_score DESC, speed_score DESC";
@@ -161,6 +176,7 @@ fn bind_suite<'q, T>(
     query: QueryAs<'q, Postgres, T, PgArguments>,
     version: i32,
     suite: &Suite,
+    flagged: bool,
 ) -> QueryAs<'q, Postgres, T, PgArguments> {
     query
         .bind(suite.map_names())
@@ -168,6 +184,7 @@ fn bind_suite<'q, T>(
         .bind(suite.name)
         .bind(suites::ALL)
         .bind(version)
+        .bind(flagged)
 }
 
 /// Delete the files of finished solvers, except those worth running on future
@@ -186,8 +203,11 @@ async fn delete_unneeded_solvers(tx: &mut PgConnection) -> Result<(), sqlx::Erro
     );
     let mut keep: Vec<Uuid> = Vec::new();
     for suite in suites::list(version) {
-        let best = bind_suite(sqlx::query_as(&sql), version, &suite);
-        keep.extend(best.fetch_all(&mut *tx).await?.into_iter().map(|(id,): (Uuid,)| id));
+        // Flagged ones may still be approved, but don't push out others
+        for flagged in [false, true] {
+            let best = bind_suite(sqlx::query_as(&sql), version, &suite, flagged);
+            keep.extend(best.fetch_all(&mut *tx).await?.into_iter().map(|(id,): (Uuid,)| id));
+        }
     }
     sqlx::query(
         "UPDATE solver_submissions SET wasm = NULL
@@ -387,7 +407,7 @@ impl Database {
 
     pub async fn get_submission(&self, id: Uuid) -> Result<Option<Submission>, sqlx::Error> {
         sqlx::query_as::<_, Submission>(
-            "SELECT solver_name, suite, version, completed_at FROM solver_submissions WHERE id = $1",
+            "SELECT solver_name, suite, version, completed_at, review FROM solver_submissions WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -489,6 +509,8 @@ impl Database {
         job: &Job,
         response: Option<&str>,
         levels: &[LevelResult],
+        secret_levels: &[Sample],
+        limits: Option<&Limits>,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
@@ -519,8 +541,8 @@ impl Database {
                 "INSERT INTO verification_results
                  (submission_id, map_name, scenario_id, num_agents, valid, cost, makespan,
                   instruction_count, execution_time_ms, error_message, score, cost_score,
-                  speed_score, optimal)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                  speed_score, optimal, lower_bound)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(job.submission_id)
             .bind(&level.map_name)
@@ -536,6 +558,24 @@ impl Database {
             .bind(level.score.cost_score)
             .bind(level.score.speed_score)
             .bind(level.score.optimal)
+            .bind(level.lower_bound)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for level in secret_levels {
+            sqlx::query(
+                "INSERT INTO secret_results
+                 (submission_id, twin_map, num_agents, valid, cost, lower_bound,
+                  instruction_count)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(job.submission_id)
+            .bind(&level.twin_map)
+            .bind(level.num_agents)
+            .bind(level.valid)
+            .bind(level.cost)
+            .bind(level.lower_bound)
+            .bind(level.instruction_count)
             .execute(&mut *tx)
             .await?;
         }
@@ -550,10 +590,59 @@ impl Database {
         .execute(&mut *tx)
         .await?;
         if completed.rows_affected() > 0 {
+            let secret: Vec<Sample> =
+                sqlx::query_as("SELECT * FROM secret_results WHERE submission_id = $1")
+                    .bind(job.submission_id)
+                    .fetch_all(&mut *tx)
+                    .await?;
+            let public: Vec<Sample> = sqlx::query_as(
+                "SELECT map_name AS twin_map, num_agents, valid, cost, lower_bound,
+                    instruction_count
+                 FROM verification_results
+                 WHERE submission_id = $1 AND map_name IN (
+                    SELECT twin_map FROM secret_results WHERE submission_id = $1
+                 )",
+            )
+            .bind(job.submission_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            if let Some(verdict) = limits.and_then(|l| secret::judge(l, &public, &secret)) {
+                sqlx::query(
+                    "UPDATE solver_submissions SET review = $2, review_note = $3 WHERE id = $1",
+                )
+                .bind(job.submission_id)
+                .bind(if verdict.flagged { "flagged" } else { "passed" })
+                .bind(verdict.note)
+                .execute(&mut *tx)
+                .await?;
+            }
             delete_unneeded_solvers(&mut tx).await?;
         }
         tx.commit().await?;
         Ok(true)
+    }
+
+    pub async fn list_flagged(&self) -> Result<Vec<FlaggedSubmission>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT s.id, u.username, s.solver_name, s.suite, s.review_note
+             FROM solver_submissions s JOIN users u ON u.id = s.user_id
+             WHERE s.review = 'flagged' ORDER BY s.submitted_at",
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Put a flagged submission on the leaderboard. Returns false if there is no
+    /// such submission.
+    pub async fn approve(&self, id: Uuid) -> Result<bool, sqlx::Error> {
+        let updated = sqlx::query(
+            "UPDATE solver_submissions SET review = 'approved'
+             WHERE id = $1 AND review = 'flagged'",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(updated.rows_affected() > 0)
     }
 
     /// Finished jobs are only kept long enough for clients to fetch the result.
@@ -656,7 +745,7 @@ impl Database {
             )
             SELECT * FROM best_entries ORDER BY {order}, submitted_at"
         );
-        bind_suite(sqlx::query_as(&sql), version, suite)
+        bind_suite(sqlx::query_as(&sql), version, suite, false)
             .fetch_all(&self.pool)
             .await
     }
@@ -686,6 +775,7 @@ impl Database {
                 JOIN solver_submissions s ON s.id = r.submission_id
                 JOIN profiles u ON u.id = s.user_id
                 WHERE r.valid AND s.completed_at IS NOT NULL
+                  AND s.review IS DISTINCT FROM 'flagged'
                   AND r.map_name = $1 AND r.scenario_id = $2 AND r.num_agents = $3
                   AND s.version = $4
                 ORDER BY s.user_id, s.solver_name, {order}, s.submitted_at

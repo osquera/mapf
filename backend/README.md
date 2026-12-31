@@ -125,7 +125,9 @@ add levels:
    scenarios, `solvers/mapf-core/examples/generate_scenarios.rs` makes them.
 2. Find their lowest possible costs with `solvers/mapf-optimal`, see its `src/main.rs`.
 3. Deploy. Nothing changes for users yet.
-4. Run `mapf-server release-levels` with the server's settings.
+4. If maps or agent counts changed, generate new secret maps for the worker, see
+   [Memorisation check](#memorisation-check).
+5. Run `mapf-server release-levels` with the server's settings.
 
 New submissions then use the new version, and the stored solvers are run on it with
 lower priority. The leaderboard keeps showing the old version until they are done.
@@ -163,6 +165,30 @@ Scores don't depend on other solvers. Changing the rules only affects new
 submissions, so start over with an empty leaderboard if you do. Solvers submitted to
 `all` are also ranked in every group.
 
+### Memorisation check
+
+The ranked levels are public, so answers could be stored inside a solver. Every
+submission is therefore also run on secret maps. Each is an altered twin of a
+public map, so a real solver does about equally well on both. A submission is
+flagged, and left off the leaderboard, if its solutions are much worse on the
+secret maps or take many times the instructions. The more maps are compared, the
+smaller the allowed difference. Which maps have a twin and the
+exact limits are chosen at random with the maps, and stored next to them in
+`manifest.json`, where you can adjust the limits.
+
+```bash
+# Once, on the worker's machine and outside the repository
+mapf-server generate-secret-maps /opt/mapf/secret-maps
+# Then set SECRET_MAPS_DIR=/opt/mapf/secret-maps for the worker
+
+mapf-server review         # list flagged submissions
+mapf-server approve <id>   # rank one anyway
+```
+
+Without `SECRET_MAPS_DIR` nothing is checked. Never publish the secret maps or the
+`secret_results` table, and keep a backup: with a new set, results are no longer
+comparable with earlier ones.
+
 ## Docker Deployment
 
 ```bash
@@ -189,6 +215,7 @@ backend/
 │   ├── worker.rs         # Runs queued solver jobs
 │   ├── suites.rs         # Map groups solvers are ranked on
 │   ├── scoring.rs        # Points for a solved level
+│   ├── secret.rs         # Detects memorised answers with secret maps
 │   └── api/
 │       ├── auth.rs       # Auth endpoints
 │       ├── solver.rs     # Verification & submission
@@ -207,6 +234,7 @@ backend/
 - **api_keys**: API keys for authentication
 - **solver_submissions**: Submitted solvers with metadata
 - **verification_results**: Verification results for leaderboard
+- **secret_results**: Results on secret maps, never shown to anyone
 - **jobs**: Queue of solver runs
 - **linked_accounts**: GitHub and ORCID accounts of users
 - **level_versions**: Released versions of the ranked levels

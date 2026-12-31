@@ -202,9 +202,17 @@ changes under `[Service]`:
 
 ```ini
 ExecStart=/opt/mapf/mapf-server worker
+# Created once with: mapf-server generate-secret-maps /opt/mapf/secret-maps
+Environment="SECRET_MAPS_DIR=/opt/mapf/secret-maps"
 # At most one core. To reserve a specific one, use e.g. AllowedCPUs=1
 CPUQuota=100%
 MemoryMax=2G
+```
+
+Keep the secret maps readable only by the `mapf` user:
+
+```bash
+sudo chown -R mapf:mapf /opt/mapf/secret-maps && sudo chmod 700 /opt/mapf/secret-maps
 ```
 
 Enable and start:

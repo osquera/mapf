@@ -110,6 +110,15 @@ pub struct Ladder {
     pub agent_counts: Vec<usize>,
 }
 
+/// Work queued for a submission.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubmissionJob {
+    Ladder(Ladder),
+    /// Run the secret twins of these maps, see `secret.rs`
+    SecretCheck { public_maps: Vec<String> },
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Suite {
     pub name: &'static str,
@@ -123,7 +132,14 @@ impl Suite {
 
     /// Everything to run for a submission, as stored in the job queue.
     pub fn jobs(&self) -> serde_json::Result<Vec<String>> {
-        self.ladders.iter().map(serde_json::to_string).collect()
+        let ladders = self.ladders.iter().cloned().map(SubmissionJob::Ladder);
+        let secret_check = SubmissionJob::SecretCheck {
+            public_maps: self.map_names(),
+        };
+        ladders
+            .chain([secret_check])
+            .map(|job| serde_json::to_string(&job))
+            .collect()
     }
 
     pub fn map_names(&self) -> Vec<String> {
