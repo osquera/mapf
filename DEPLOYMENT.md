@@ -254,6 +254,32 @@ docker-compose up -d
 docker-compose logs -f
 ```
 
+## Linked accounts
+
+Users can link their GitHub account and ORCID iD, which are then shown on the
+leaderboard. Each service needs to know the website first. Without these settings it
+is just not offered.
+
+- **GitHub**: under Settings > Developer settings > OAuth apps, register an app with
+  the callback URL `https://mapf.dev/account`. Then generate a client secret.
+- **ORCID**: sign in at [orcid.org](https://orcid.org), open Developer Tools in the menu
+  under your name, and register for public API credentials with the redirect URI
+  `https://mapf.dev/account`. They are personal, free, and only for
+  [non-commercial use](https://info.orcid.org/public-client-terms-of-service/).
+
+Add the results to `.env`, and restart the backend:
+
+```env
+SITE_URL=https://mapf.dev
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+ORCID_CLIENT_ID=...
+ORCID_CLIENT_SECRET=...
+```
+
+Users have to come back to the address they started from, so redirect
+`www.mapf.dev` to `mapf.dev` if you use both.
+
 ## Frontend Configuration
 
 Update your frontend [.env](../frontend/.env):

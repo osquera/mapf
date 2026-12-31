@@ -4,7 +4,7 @@ use axum::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderValue, Method,
     },
-    routing::{get, post},
+    routing::{delete, get, post},
     Router,
 };
 use std::net::SocketAddr;
@@ -24,6 +24,7 @@ mod error;
 mod executor;
 mod local_test;
 mod methods;
+mod oauth;
 mod scoring;
 mod suites;
 mod validation;
@@ -100,7 +101,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
     let cors = CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([Method::GET, Method::POST])
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
         .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
 
     // Only the solver endpoints accept large bodies
@@ -113,6 +114,10 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     let app = Router::new()
         .route("/health", get(health_check))
         .route("/api/auth/register", post(api::auth::register))
+        .route("/api/auth/providers", get(api::account::providers))
+        .route("/api/account", get(api::account::get))
+        .route("/api/account/links", post(api::account::link))
+        .route("/api/account/links/:provider", delete(api::account::unlink))
         .route(
             "/api/verify",
             post(api::solver::verify).layer(upload_limit.clone()),

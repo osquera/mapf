@@ -48,6 +48,21 @@ export interface Ladder {
 	agent_counts: number[];
 }
 
+/** A service whose accounts can be linked */
+export interface Provider {
+	id: string;
+	name: string;
+	authorize_url: string;
+	/** Whether it supports `code_challenge` */
+	pkce: boolean;
+}
+
+export interface Account {
+	username: string;
+	/** Shown on the leaderboard */
+	linked: { provider: string; handle: string }[];
+}
+
 export interface Paper {
 	title: string;
 	authors: string;
@@ -109,6 +124,9 @@ export interface JobStatus {
 export interface SuiteEntry {
 	submission_id: string;
 	username: string;
+	/** Names of linked accounts */
+	github: string | null;
+	orcid: string | null;
 	solver_name: string;
 	method: string | null;
 	solved: number;
@@ -149,6 +167,9 @@ export interface Versions {
 export interface LevelEntry {
 	submission_id: string;
 	username: string;
+	/** Names of linked accounts */
+	github: string | null;
+	orcid: string | null;
 	solver_name: string;
 	method: string | null;
 	score: number;
@@ -308,8 +329,45 @@ export class BackendClient {
 		return data.entries;
 	}
 
-	private async get<T>(path: string): Promise<T> {
-		const response = await fetch(`${this.baseUrl}${path}`);
+	/** Get the services whose accounts can be linked */
+	async getProviders(): Promise<Provider[]> {
+		return this.get('/api/auth/providers');
+	}
+
+	/** Get the user that the API key belongs to */
+	async getAccount(): Promise<Account> {
+		return this.get('/api/account', this.authorized());
+	}
+
+	/** Link the account that the user has just signed in to */
+	async linkAccount(signIn: {
+		provider: string;
+		code: string;
+		verifier: string;
+	}): Promise<Account> {
+		const { provider, code, verifier } = signIn;
+		const { headers } = this.authorized();
+		return this.get('/api/account/links', {
+			method: 'POST',
+			headers: { ...headers, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ provider, code, code_verifier: verifier })
+		});
+	}
+
+	async unlinkAccount(provider: string): Promise<void> {
+		const response = await fetch(`${this.baseUrl}/api/account/links/${provider}`, {
+			method: 'DELETE',
+			...this.authorized()
+		});
+		if (!response.ok) throw new Error('Failed to unlink the account');
+	}
+
+	private authorized() {
+		return { headers: { Authorization: `Bearer ${this.apiKey}` } };
+	}
+
+	private async get<T>(path: string, init?: RequestInit): Promise<T> {
+		const response = await fetch(`${this.baseUrl}${path}`, init);
 		if (!response.ok) {
 			const error = await response.json();
 			throw new Error(error.error || 'Request failed');

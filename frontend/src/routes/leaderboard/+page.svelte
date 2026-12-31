@@ -6,9 +6,11 @@
 		type Method,
 		type SortBy,
 		type Suite,
+		type SuiteEntry,
 		type SuiteLeaderboard,
 		type Versions
 	} from '$lib/api';
+	import AccountLink from '$lib/components/AccountLink.svelte';
 	import { mapPapers, suiteLabel } from '$lib/suites';
 
 	let versions = $state<Versions | null>(null);
@@ -103,6 +105,18 @@
 
 	const scenarioLabel = (id: string) => id.replace(/^.*\//, '').replace(/\.scen$/, '');
 </script>
+
+{#snippet authorCell(entry: LevelEntry | SuiteEntry)}
+	<td>
+		{entry.username}
+		{#if entry.github || entry.orcid}
+			<div class="links">
+				{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
+				{#if entry.orcid}<AccountLink provider="orcid" handle={entry.orcid} />{/if}
+			</div>
+		{/if}
+	</td>
+{/snippet}
 
 {#snippet methodCell(id: string | null)}
 	{@const method = methods.find((m) => m.id === id)}
@@ -219,7 +233,7 @@
 					<tr>
 						<td class="rank">#{i + 1}</td>
 						<td class="solver">{entry.solver_name}</td>
-						<td>{entry.username}</td>
+						{@render authorCell(entry)}
 						{@render methodCell(entry.method)}
 						<td>{entry.score.toFixed(1)}</td>
 						<td>{entry.cost.toLocaleString()}{entry.optimal ? ' ✓' : ''}</td>
@@ -232,7 +246,7 @@
 					<tr>
 						<td class="rank">#{i + 1}</td>
 						<td class="solver">{entry.solver_name}</td>
-						<td>{entry.username}</td>
+						{@render authorCell(entry)}
 						{@render methodCell(entry.method)}
 						<td>{entry.score.toFixed(1)}</td>
 						<td>{entry.solved} / {overall.levels}</td>
@@ -279,7 +293,7 @@
 				{#each overall.earlier as entry}
 					<tr>
 						<td class="solver">{entry.solver_name}</td>
-						<td>{entry.username}</td>
+						{@render authorCell(entry)}
 						{@render methodCell(entry.method)}
 						<td>#{entry.rank} in version {entry.version}</td>
 						<td>{entry.score.toFixed(1)}</td>
@@ -353,6 +367,12 @@
 	.rank {
 		color: #ffb74d;
 		font-weight: bold;
+	}
+
+	.links {
+		display: grid;
+		width: min-content;
+		font-size: 0.8rem;
 	}
 
 	.solver {

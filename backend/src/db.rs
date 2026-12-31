@@ -7,6 +7,7 @@ use sqlx::{
 use uuid::Uuid;
 
 use crate::{
+    oauth::Identity,
     scoring::LevelScore,
     suites::{self, Suite},
 };
@@ -81,6 +82,13 @@ pub struct Submission {
     pub completed_at: Option<DateTime<Utc>>,
 }
 
+/// An account elsewhere that a user has proven to be theirs.
+#[derive(Debug, sqlx::FromRow, serde::Serialize)]
+pub struct LinkedAccount {
+    pub provider: String,
+    pub handle: String,
+}
+
 /// What to rank by; the other metrics break ties.
 #[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -133,7 +141,7 @@ const ENTRIES: &str = "scores AS (
           AND submission_id IN (SELECT id FROM solver_submissions WHERE version = $5)
         GROUP BY submission_id
     ), entries AS (
-        SELECT s.id AS submission_id, s.user_id, u.username, s.solver_name,
+        SELECT s.id AS submission_id, s.user_id, u.username, u.github, u.orcid, s.solver_name,
             s.method, s.submitted_at,
             COALESCE(solved, 0) AS solved,
             COALESCE(optimal, 0) AS optimal,
@@ -141,7 +149,7 @@ const ENTRIES: &str = "scores AS (
             COALESCE(cost_score, 0) AS cost_score,
             COALESCE(speed_score, 0) AS speed_score
         FROM solver_submissions s
-        JOIN users u ON u.id = s.user_id
+        JOIN profiles u ON u.id = s.user_id
         LEFT JOIN scores ON scores.submission_id = s.id
         WHERE s.completed_at IS NOT NULL AND s.suite IN ($3, $4) AND s.version = $5
     )";
@@ -271,6 +279,62 @@ impl Database {
     pub async fn update_api_key_last_used(&self, key_id: Uuid) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE api_keys SET last_used_at = NOW() WHERE id = $1")
             .bind(key_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    // Linked accounts
+
+    pub async fn get_username(&self, user_id: Uuid) -> Result<String, sqlx::Error> {
+        sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await
+    }
+
+    pub async fn linked_accounts(&self, user_id: Uuid) -> Result<Vec<LinkedAccount>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT provider, handle FROM linked_accounts WHERE user_id = $1 ORDER BY provider",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Link an account. If another user had linked it, it moves: its owner has just
+    /// signed in, and may have lost the API key of that user.
+    pub async fn link_account(
+        &self,
+        user_id: Uuid,
+        provider: &str,
+        identity: &Identity,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM linked_accounts WHERE provider = $1 AND external_id = $2")
+            .bind(provider)
+            .bind(&identity.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO linked_accounts (user_id, provider, external_id, handle)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id, provider) DO UPDATE
+             SET external_id = $3, handle = $4, linked_at = NOW()",
+        )
+        .bind(user_id)
+        .bind(provider)
+        .bind(&identity.id)
+        .bind(&identity.handle)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+
+    pub async fn unlink_account(&self, user_id: Uuid, provider: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM linked_accounts WHERE user_id = $1 AND provider = $2")
+            .bind(user_id)
+            .bind(provider)
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -615,11 +679,12 @@ impl Database {
         sqlx::query_as::<_, LevelEntry>(&format!(
             "WITH entries AS (
                 SELECT DISTINCT ON (s.user_id, s.solver_name)
-                    r.submission_id, u.username, s.solver_name, s.method, s.submitted_at,
+                    r.submission_id, u.username, u.github, u.orcid, s.solver_name, s.method,
+                    s.submitted_at,
                     r.score, r.optimal, r.cost, r.makespan, r.instruction_count
                 FROM verification_results r
                 JOIN solver_submissions s ON s.id = r.submission_id
-                JOIN users u ON u.id = s.user_id
+                JOIN profiles u ON u.id = s.user_id
                 WHERE r.valid AND s.completed_at IS NOT NULL
                   AND r.map_name = $1 AND r.scenario_id = $2 AND r.num_agents = $3
                   AND s.version = $4
@@ -641,6 +706,9 @@ impl Database {
 pub struct SuiteEntry {
     pub submission_id: Uuid,
     pub username: String,
+    /// Names of linked accounts
+    pub github: Option<String>,
+    pub orcid: Option<String>,
     pub solver_name: String,
     pub method: Option<String>,
     pub solved: i64,
@@ -656,6 +724,8 @@ pub struct SuiteEntry {
 pub struct LevelEntry {
     pub submission_id: Uuid,
     pub username: String,
+    pub github: Option<String>,
+    pub orcid: Option<String>,
     pub solver_name: String,
     pub method: Option<String>,
     pub score: f64,

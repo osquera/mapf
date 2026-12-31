@@ -128,6 +128,16 @@ impl Arena {
         response.json().await.unwrap()
     }
 
+    async fn account(&self, key: &str) -> Value {
+        let request = self.client.get(format!("{}/api/account", self.url)).bearer_auth(key);
+        request.send().await.unwrap().json().await.unwrap()
+    }
+
+    async fn link(&self, key: &str, request: Value) -> Response {
+        let url = format!("{}/api/account/links", self.url);
+        self.client.post(url).bearer_auth(key).json(&request).send().await.unwrap()
+    }
+
     async fn count(&self, sql: &str) -> i64 {
         sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
     }
@@ -402,5 +412,103 @@ async fn releases_new_levels() {
     // Doing it again changes nothing
     assert!(arena.command("release-levels").status().unwrap().success());
     assert_eq!(arena.get("/api/versions").await, after);
+    arena.delete().await;
+}
+
+/// Stands in for GitHub and ORCID. Each code belongs to one account.
+async fn fake_provider() -> String {
+    use axum::{
+        extract::Form,
+        http::HeaderMap,
+        routing::{get, post},
+        Json, Router,
+    };
+    use std::collections::HashMap;
+
+    async fn token(Form(form): Form<HashMap<String, String>>) -> Result<Json<Value>, StatusCode> {
+        assert_eq!(form["client_secret"], "secret");
+        assert_eq!(form["redirect_uri"], "https://mapf.test/account");
+        match form["code"].as_str() {
+            "octocat" if form["code_verifier"] == "verifier" => Ok(Json(json!({ "access_token": "token" }))),
+            "researcher" => Ok(Json(json!({ "access_token": "x", "orcid": "0000-0001", "name": null }))),
+            // GitHub's errors
+            "expired" => Ok(Json(json!({ "error": "bad_verification_code" }))),
+            _ => Err(StatusCode::BAD_REQUEST),
+        }
+    }
+    async fn user(headers: HeaderMap) -> Json<Value> {
+        assert_eq!(headers["authorization"], "Bearer token");
+        assert!(headers.contains_key("user-agent"));
+        Json(json!({ "id": 7, "login": "octocat", "email": "not@stored" }))
+    }
+    let app = Router::new()
+        .route("/login/oauth/access_token", post(token))
+        .route("/oauth/token", post(token))
+        .route("/user", get(user));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn links_accounts() {
+    let fake = fake_provider().await;
+    let settings = [
+        ("SITE_URL", "https://mapf.test"),
+        ("GITHUB_CLIENT_ID", "id"),
+        ("GITHUB_CLIENT_SECRET", "secret"),
+        ("GITHUB_URL", &fake),
+        ("GITHUB_API_URL", &fake),
+        ("ORCID_CLIENT_ID", "id"),
+        ("ORCID_CLIENT_SECRET", "secret"),
+        ("ORCID_URL", &fake),
+    ];
+    let arena = Arena::start(1, &settings).await;
+    let providers = arena.get("/api/auth/providers").await;
+    assert_eq!(providers.as_array().unwrap().len(), 2);
+    assert!(!providers.to_string().contains("secret"));
+
+    let (ann, bob) = (arena.register("ann").await, arena.register("bob").await);
+    let github = json!({ "provider": "github", "code": "octocat", "code_verifier": "verifier" });
+    let orcid = json!({ "provider": "orcid", "code": "researcher" });
+
+    // Only with a valid key and code
+    assert_eq!(arena.link("wrong", github.clone()).await.status(), StatusCode::UNAUTHORIZED);
+    for code in ["expired", "wrong"] {
+        let request = json!({ "provider": "github", "code": code, "code_verifier": "verifier" });
+        assert_eq!(arena.link(&ann, request).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let request = json!({ "provider": "nope", "code": "octocat" });
+    assert_eq!(arena.link(&ann, request).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(arena.account(&ann).await, json!({ "username": "ann", "linked": [] }));
+
+    // Twice, because people may repeat it after changing their name
+    for request in [&github, &orcid, &github] {
+        assert_eq!(arena.link(&ann, request.clone()).await.status(), StatusCode::OK);
+    }
+    let github_link = json!({ "provider": "github", "handle": "octocat" });
+    let orcid_link = json!({ "provider": "orcid", "handle": "0000-0001" });
+    assert_eq!(arena.account(&ann).await["linked"], json!([github_link, orcid_link]));
+
+    // Everyone sees it
+    arena.submit(&ann, "plan", "empty").await;
+    arena.all_finished().await;
+    let level = "/api/leaderboard/level?map_name=empty-8-8.map&num_agents=10\
+                 &scenario_id=scen-even/empty-8-8-even-1.scen";
+    for path in ["/api/leaderboard?suite=empty", level] {
+        let entry = &arena.get(path).await["entries"][0];
+        assert_eq!((&entry["github"], &entry["orcid"]), (&json!("octocat"), &json!("0000-0001")));
+    }
+
+    // An account belongs to whoever linked it last, since they own it
+    assert_eq!(arena.link(&bob, github).await.status(), StatusCode::OK);
+    assert_eq!(arena.account(&bob).await["linked"], json!([github_link]));
+    assert_eq!(arena.account(&ann).await["linked"], json!([orcid_link]));
+
+    let url = format!("{}/api/account/links/orcid", arena.url);
+    let response = arena.client.delete(url).bearer_auth(&ann).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(arena.account(&ann).await["linked"], json!([]));
     arena.delete().await;
 }

@@ -199,6 +199,7 @@
 	{#if newApiKey}
 		<div class="success">
 			Your API key is <code>{newApiKey}</code>. Save it now, it won't be shown again.
+			You can <a href="/account">link your GitHub account or ORCID iD</a> with it.
 		</div>
 	{/if}
 </form>

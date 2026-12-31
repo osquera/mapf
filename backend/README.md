@@ -66,6 +66,8 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 - **GET /api/leaderboard/level** - Rank solvers on a single level
   - Query params: `version`, `map_name`, `scenario_id`, `num_agents`, `sort`, `limit`
 
+- **GET /api/auth/providers** - Services whose accounts can be linked, with the address to sign in at
+
 - **GET /api/submissions/:id** - Progress and per-level results of a submission
 
 ### Authenticated Endpoints
@@ -73,6 +75,13 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 - **POST /api/auth/register** - Create user and generate API key
   - Body: `{ username: string, email: string, key_name: string }`
   - Returns: API key (save this!)
+
+- **GET /api/account** - The user an API key belongs to: `{ username, linked: [{ provider, handle }] }`
+
+- **POST /api/account/links** - Link the GitHub or ORCID account the user has just signed in to (`src/oauth.rs`)
+  - Body: `{ provider, code, code_verifier? }`
+
+- **DELETE /api/account/links/:provider** - Remove a linked account
 
 - **POST /api/submit** - Submit verified solver to leaderboard
   - Header: `Authorization: Bearer <api_key>`
@@ -199,6 +208,7 @@ backend/
 - **solver_submissions**: Submitted solvers with metadata
 - **verification_results**: Verification results for leaderboard
 - **jobs**: Queue of solver runs
+- **linked_accounts**: GitHub and ORCID accounts of users
 - **level_versions**: Released versions of the ranked levels
 
 ## Development

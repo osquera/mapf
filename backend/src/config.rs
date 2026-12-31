@@ -1,5 +1,7 @@
 use std::{env, path::PathBuf};
 
+use crate::oauth::{self, Provider};
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
@@ -12,6 +14,8 @@ pub struct Config {
     pub solver_memory_mb: usize,
     /// Directory with the MovingAI `.map` files and their `scen-even/` scenarios
     pub maps_dir: PathBuf,
+    /// Services whose accounts users can link
+    pub oauth_providers: Vec<Provider>,
 }
 
 /// Room for the JSON part of a solver upload. The largest benchmark map
@@ -68,6 +72,7 @@ impl Config {
             maps_dir: env::var("MAPS_DIR")
                 .unwrap_or_else(|_| "../maps/mapf-map".to_string())
                 .into(),
+            oauth_providers: oauth::from_env(),
         })
     }
 }

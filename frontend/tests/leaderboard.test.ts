@@ -37,6 +37,8 @@ const versions = (ranked: number, open: number) => ({
 const entry = (username: string, solver_name: string) => ({
 	username,
 	solver_name,
+	github: username === 'ann' ? 'octocat' : null,
+	orcid: username === 'ann' ? '0000-0001' : null,
 	method: username === 'ann' ? 'cbs' : null,
 	score: 71.23,
 	optimal: 1,
@@ -74,7 +76,7 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await expect(cells).toHaveText([
 		'#1',
 		'all-score',
-		'ann',
+		/^ann\s+GitHub: octocat\s+0000-0001$/,
 		'Conflict-based search',
 		'71.2',
 		'2 / 3',
@@ -84,6 +86,9 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	]);
 	const paper = page.getByRole('link', { name: 'Conflict-based search' });
 	await expect(paper).toHaveAttribute('href', 'https://doi.org/cbs');
+	const orcid = page.getByRole('link', { name: '0000-0001' });
+	await expect(orcid).toHaveAttribute('href', 'https://orcid.org/0000-0001');
+	await expect(orcid.locator('img')).toBeVisible();
 	const mapPapers = page.getByTestId('map-papers').getByRole('link');
 	await expect(mapPapers).toHaveCount(2);
 	// Nothing about versions while there is only one

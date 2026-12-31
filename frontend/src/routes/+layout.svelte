@@ -19,6 +19,7 @@
 			<a href="/arena">Arena</a>
 			<a href="/leaderboard">Leaderboard</a>
 			<a href="/upload">Upload Solver</a>
+			<a href="/account">Account</a>
 			<a href="/docs">Docs</a>
 		</nav>
 	</header>
@@ -46,7 +47,8 @@
 
 	nav {
 		display: flex;
-		gap: 1.5rem;
+		flex-wrap: wrap;
+		gap: 0.5rem 1.5rem;
 		max-width: 1200px;
 		margin: 0 auto;
 	}
