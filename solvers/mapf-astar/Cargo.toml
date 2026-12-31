@@ -7,9 +7,6 @@ description = "Reference A* solver for MAPF arena"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
-mapf-core = { path = "../mapf-core" }
-
 [dev-dependencies]
 pretty_assertions = "1"
 

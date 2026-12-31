@@ -56,11 +56,30 @@ interface MapfSolverConstructor {
 	new (mapData: Uint8Array, width: number, height: number): MapfSolver;
 }
 
+type ComponentPaths = { steps: Coordinate[] }[];
+
+// JCO returns `result<list<path>, string>` as { tag, val }, or returns the paths
+// directly and throws the error, depending on its settings
+type ComponentResult =
+	| ComponentPaths
+	| { tag: 'ok'; val: ComponentPaths }
+	| { tag: 'err'; val: string };
+
 // WASM module interface
 interface WasmModule {
 	MapfSolver?: MapfSolverConstructor; // bindgen
-	solve?: (mapData: Uint8Array, width: number, height: number, starts: any, goals: any) => any; // component
+	solve?: (
+		mapData: Uint8Array,
+		width: number,
+		height: number,
+		starts: Coordinate[],
+		goals: Coordinate[]
+	) => ComponentResult; // component
 	solver_info?: () => string; // bindgen
+}
+
+function hasSolve(value: unknown): value is WasmModule {
+	return typeof (value as WasmModule | undefined)?.solve === 'function';
 }
 
 let wasmModule: WasmModule | null = null;
@@ -128,7 +147,7 @@ async function handleInit(
 
 				// Provide a loader for the core WASM module
 				// JCO calls this with the relative path of the core module
-				const getCoreModule = async (_path: string) => {
+				const getCoreModule = async () => {
 					const response = await fetch(wasmUrl);
 					if (!response.ok) throw new Error(`Failed to fetch core WASM from ${wasmUrl}`);
 					return WebAssembly.compile(await response.arrayBuffer());
@@ -146,7 +165,7 @@ async function handleInit(
 					wasmModule = instance as WasmModule;
 				} else {
 					// Search for nested "solve" function
-					const found = Object.values(instance).find((v: any) => typeof v?.solve === 'function');
+					const found = Object.values(instance).find(hasSolve);
 					if (found) {
 						wasmModule = found as WasmModule;
 					} else {
@@ -163,7 +182,7 @@ async function handleInit(
 					wasmModule = glue as WasmModule;
 				} else {
 					// Search for nested "solve" function
-					const found = Object.values(glue).find((v: any) => typeof v?.solve === 'function');
+					const found = Object.values(glue).find(hasSolve);
 					if (found) {
 						wasmModule = found as WasmModule;
 					} else {
@@ -202,14 +221,13 @@ async function handleSolve(id: number, payload?: WorkerRequest['payload']): Prom
 		throw new Error('Missing required solve parameters');
 	}
 
-	const { mapData, width, height, starts, goals, algorithm, heuristic } = payload;
+	const { mapData, width, height, starts, goals } = payload;
 
 	if (!starts || !goals) {
 		throw new Error('Missing starts or goals');
 	}
 
 	// TODO: Pass algorithm and heuristic to WASM when supported
-	// console.log(`Solving with ${algorithm} using ${heuristic}`);
 
 	// starts and goals are already Uint32Array from runner (flattened [x1, y1, x2, y2, ...])
 
@@ -255,9 +273,7 @@ async function handleSolve(id: number, payload?: WorkerRequest['payload']): Prom
 		// JCO handles the Uint8Array -> list<u8> conversion automatically
 		const result = wasmModule.solve(mapData, width, height, startCoords, goalCoords);
 
-		// JCO returns `result<list<path>, string>` as { tag, val }, or returns the
-		// paths directly and throws the error, depending on its settings
-		if (result && typeof result === 'object' && 'tag' in result) {
+		if ('tag' in result) {
 			if (result.tag === 'err') {
 				throw new Error(result.val);
 			}

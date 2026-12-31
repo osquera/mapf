@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     benchmark::Problem,
+    db::NewSubmission,
     error::{AppError, Result},
     methods, suites,
     validation::{self, Coordinate, GridMap},
@@ -221,13 +222,15 @@ pub async fn submit(
     let submission_id = state
         .db
         .queue_submission(
-            auth.user_id,
-            &req.solver_name,
-            req.method.as_deref(),
-            version,
-            suite.name,
-            &wasm_hash,
-            &wasm_bytes,
+            NewSubmission {
+                user_id: auth.user_id,
+                solver_name: &req.solver_name,
+                method: req.method.as_deref(),
+                version,
+                suite: suite.name,
+                wasm_hash: &wasm_hash,
+                wasm: &wasm_bytes,
+            },
             &jobs,
         )
         .await?;

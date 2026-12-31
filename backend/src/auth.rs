@@ -35,7 +35,6 @@ pub fn hash_api_key(key: &str) -> String {
 #[derive(Clone)]
 pub struct AuthenticatedUser {
     pub user_id: Uuid,
-    pub api_key_id: Uuid,
 }
 
 #[async_trait]
@@ -66,7 +65,6 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
 
         Ok(AuthenticatedUser {
             user_id: api_key_record.user_id,
-            api_key_id: api_key_record.id,
         })
     }
 }

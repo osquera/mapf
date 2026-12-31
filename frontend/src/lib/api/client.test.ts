@@ -8,7 +8,7 @@ const problem = {
 };
 
 function mockFetch() {
-	const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
+	const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<object>>(async () => ({
 		ok: true,
 		json: async () => ({ job_id: 'j', status: 'done', result: { valid: true } })
 	}));
@@ -50,7 +50,7 @@ describe('solver uploads', () => {
 
 	it('waits for a queued job to finish', async () => {
 		const statuses = ['queued', 'running', 'done'];
-		const fetchMock = vi.fn(async (_url: string) => {
+		const fetchMock = vi.fn<(url: string) => Promise<object>>(async () => {
 			const status = statuses.shift();
 			const result = status === 'done' ? { valid: true } : null;
 			return { ok: true, json: async () => ({ status, jobs_ahead: 0, result }) };

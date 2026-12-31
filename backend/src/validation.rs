@@ -1,5 +1,6 @@
-/// Path validation for MAPF solutions - Rust port of validation.ts
-/// Ensures solvers follow the rules: cardinal moves only, no collisions
+//! Path validation for MAPF solutions - Rust port of validation.ts
+//! Ensures solvers follow the rules: cardinal moves only, no collisions
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

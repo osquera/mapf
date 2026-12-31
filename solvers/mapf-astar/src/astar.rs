@@ -6,11 +6,11 @@
 //! - This avoids vertex collisions (same cell at same time)
 //! - This avoids edge collisions (agents swapping positions)
 
+/// Start and goal of an agent, as (x, y)
+pub type AgentTask = ((u32, u32), (u32, u32));
+
 /// Centralized A* MAPF solver using Grid
-pub fn solve_mapf_centralized_grid(
-    grid: &Grid,
-    agents: &[((u32, u32), (u32, u32))],
-) -> Option<Vec<Path>> {
+pub fn solve_mapf_centralized_grid(grid: &Grid, agents: &[AgentTask]) -> Option<Vec<Path>> {
     let num_agents = agents.len();
     let starts: Vec<Coordinate> = agents
         .iter()
@@ -59,14 +59,14 @@ pub fn solve_mapf_centralized_grid(
 
         // Generate all possible moves for each agent (including wait)
         let mut moves_per_agent: Vec<Vec<Coordinate>> = Vec::with_capacity(num_agents);
-        for i in 0..num_agents {
+        for &position in &state.positions {
             let mut moves = Vec::new();
             // Cardinal moves
-            for (neighbor, _) in neighbors_grid(state.positions[i], grid) {
+            for (neighbor, _) in neighbors_grid(position, grid) {
                 moves.push(neighbor);
             }
             // Wait (NoOp)
-            moves.push(state.positions[i]);
+            moves.push(position);
             moves_per_agent.push(moves);
         }
 
@@ -517,13 +517,10 @@ fn has_conflict(action_a: &Action, action_b: &Action) -> bool {
 
     // Edge conflict (swap): agent A goes from X to Y, agent B goes from Y to X
     // Only check if both are actually moving (not NoOp)
-    if action_a.action_type == ActionType::Move && action_b.action_type == ActionType::Move {
-        if action_a.from == action_b.target && action_a.target == action_b.from {
-            return true;
-        }
-    }
-
-    false
+    action_a.action_type == ActionType::Move
+        && action_b.action_type == ActionType::Move
+        && action_a.from == action_b.target
+        && action_a.target == action_b.from
 }
 
 /// Solve MAPF for multiple agents using step-by-step prioritized planning.
@@ -539,7 +536,7 @@ pub fn solve_mapf(
     map: &[u8],
     width: u32,
     height: u32,
-    agents: &[((u32, u32), (u32, u32))], // (start, goal) pairs
+    agents: &[AgentTask], // (start, goal) pairs
 ) -> Option<Vec<Path>> {
     let num_agents = agents.len();
 
@@ -580,15 +577,10 @@ pub fn solve_mapf(
             let mut found_action = false;
             for action in actions {
                 // Check for conflicts with all previously committed actions
-                let mut has_any_conflict = false;
-                for j in 0..i {
-                    if let Some(ref other_action) = committed_actions[j] {
-                        if has_conflict(&action, other_action) {
-                            has_any_conflict = true;
-                            break;
-                        }
-                    }
-                }
+                let has_any_conflict = committed_actions[..i]
+                    .iter()
+                    .flatten()
+                    .any(|other| has_conflict(&action, other));
 
                 if has_any_conflict {
                     continue;
@@ -635,7 +627,7 @@ pub fn solve_mapf(
 }
 
 /// Solve MAPF using a pre-parsed Grid (more efficient for multiple solves).
-pub fn solve_mapf_grid(grid: &Grid, agents: &[((u32, u32), (u32, u32))]) -> Option<Vec<Path>> {
+pub fn solve_mapf_grid(grid: &Grid, agents: &[AgentTask]) -> Option<Vec<Path>> {
     let num_agents = agents.len();
 
     // Current positions
@@ -675,15 +667,10 @@ pub fn solve_mapf_grid(grid: &Grid, agents: &[((u32, u32), (u32, u32))]) -> Opti
             let mut found_action = false;
             for action in actions {
                 // Check for conflicts with all previously committed actions
-                let mut has_any_conflict = false;
-                for j in 0..i {
-                    if let Some(ref other_action) = committed_actions[j] {
-                        if has_conflict(&action, other_action) {
-                            has_any_conflict = true;
-                            break;
-                        }
-                    }
-                }
+                let has_any_conflict = committed_actions[..i]
+                    .iter()
+                    .flatten()
+                    .any(|other| has_conflict(&action, other));
 
                 if has_any_conflict {
                     continue;
@@ -771,7 +758,7 @@ pub fn solve_mapf_centralized(
     map: &[u8],
     width: u32,
     height: u32,
-    agents: &[((u32, u32), (u32, u32))],
+    agents: &[AgentTask],
 ) -> Option<Vec<Path>> {
     let num_agents = agents.len();
     let starts: Vec<Coordinate> = agents
@@ -821,14 +808,14 @@ pub fn solve_mapf_centralized(
 
         // Generate all possible moves for each agent (including wait)
         let mut moves_per_agent: Vec<Vec<Coordinate>> = Vec::with_capacity(num_agents);
-        for i in 0..num_agents {
+        for &position in &state.positions {
             let mut moves = Vec::new();
             // Cardinal moves
-            for (neighbor, _) in neighbors(state.positions[i], width, height, map) {
+            for (neighbor, _) in neighbors(position, width, height, map) {
                 moves.push(neighbor);
             }
             // Wait (NoOp)
-            moves.push(state.positions[i]);
+            moves.push(position);
             moves_per_agent.push(moves);
         }
 

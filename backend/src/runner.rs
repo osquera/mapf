@@ -339,7 +339,7 @@ fn write_response(mut out: impl Write, mut result: SolverResult) -> anyhow::Resu
 }
 
 fn decode_paths(lengths: &[usize], bytes: &[u8]) -> Solution {
-    let mut coordinates = bytes.chunks_exact(8).map(|b| Coordinate {
+    let mut coordinates = bytes.as_chunks::<8>().0.iter().map(|b| Coordinate {
         x: i32::from_le_bytes([b[0], b[1], b[2], b[3]]),
         y: i32::from_le_bytes([b[4], b[5], b[6], b[7]]),
     });

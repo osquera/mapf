@@ -2,7 +2,7 @@
 
 import type { GridMap, Coordinate, Path, Solution, SolverResult, SolverStats } from '$lib/types';
 import { sumOfCosts } from '$lib/cost';
-import { validateSolution, type ValidationResult } from '$lib/validation';
+import { validateSolution } from '$lib/validation';
 
 export interface SolverRunnerConfig {
 	/** Timeout in milliseconds (default: 30000) */
@@ -75,7 +75,7 @@ export class SolverRunner {
 		});
 
 		this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-			const { id, success, data, error } = event.data;
+			const { id, success, error } = event.data;
 			const pending = this.pendingRequests.get(id);
 			if (pending) {
 				this.pendingRequests.delete(id);
@@ -98,20 +98,6 @@ export class SolverRunner {
 
 		const response = await this.sendRequest('init', { wasmUrl, jsUrl });
 		return response.data?.info ?? 'Unknown solver';
-	}
-
-	/**
-	 * Initialize the solver with a custom WASM component (user upload).
-	 * Custom WASM components are no longer supported in the browser on Cloudflare.
-	 * Users should upload WASM to the backend API for verification instead.
-	 * @param wasmBuffer Raw bytes of the .wasm component
-	 */
-	async initComponent(wasmBuffer: ArrayBuffer): Promise<string> {
-		throw new Error(
-			'Custom WASM solvers cannot run in the browser on Cloudflare Pages. ' +
-				'Please use the backend verification API to test your solver. ' +
-				'The backend provides deterministic instruction counting and full WASM Component Model support.'
-		);
 	}
 
 	/**

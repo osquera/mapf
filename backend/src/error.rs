@@ -12,12 +12,6 @@ pub enum AppError {
     #[error("Database error: {0}")]
     Database(#[from] sqlx::Error),
 
-    #[error("WASM execution error: {0}")]
-    WasmExecution(String),
-
-    #[error("Validation error: {0}")]
-    Validation(String),
-
     #[error("Authentication error: {0}")]
     Auth(String),
 
@@ -47,8 +41,6 @@ impl IntoResponse for AppError {
                     "Database error".to_string(),
                 )
             }
-            AppError::WasmExecution(e) => (StatusCode::BAD_REQUEST, e),
-            AppError::Validation(e) => (StatusCode::BAD_REQUEST, e),
             AppError::Auth(e) => (StatusCode::UNAUTHORIZED, e),
             AppError::NotFound(e) => (StatusCode::NOT_FOUND, e),
             AppError::BadRequest(e) => (StatusCode::BAD_REQUEST, e),

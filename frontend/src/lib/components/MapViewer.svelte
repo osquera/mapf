@@ -105,7 +105,7 @@
 		ctx.drawImage(background, 0, 0);
 
 		// Draw goals
-		agents.forEach((agent, i) => {
+		agents.forEach((agent) => {
 			// Goal
 			ctx.fillStyle = COLORS.goal;
 			ctx.beginPath();
@@ -196,11 +196,7 @@
 
 	$effect(() => {
 		// Redraw when props or state change
-		tiles;
-		cell;
-		paths;
-		agents;
-		currentStep;
+		void [tiles, cell, paths, agents, currentStep];
 		draw();
 	});
 

@@ -40,7 +40,12 @@ pub async fn register(
     }
 
     // Check if username already exists
-    if let Some(_) = state.db.get_user_by_username(&req.username).await? {
+    if state
+        .db
+        .get_user_by_username(&req.username)
+        .await?
+        .is_some()
+    {
         return Err(AppError::BadRequest("Username already exists".to_string()));
     }
 

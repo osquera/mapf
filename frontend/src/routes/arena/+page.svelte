@@ -262,11 +262,11 @@ map
 				}
 
 				console.log('Running custom solver on backend only...');
-				await verifyOnBackend(starts, goals);
+				const verified = await verifyOnBackend(starts, goals);
 
 				// Display backend results as paths
-				if (backendResult?.valid && backendResult.solution?.paths) {
-					paths = backendResult.solution.paths;
+				if (verified?.valid && verified.solution?.paths) {
+					paths = verified.solution.paths;
 				}
 			}
 			// Built-in solver: Run browser smoke test first
@@ -318,6 +318,7 @@ map
 
 			backendResult = result;
 			console.log('Backend verification result:', result);
+			return result;
 		} catch (e) {
 			console.error('Backend verification failed:', e);
 			// Optional for the built-in solver, but a custom solver has no other result

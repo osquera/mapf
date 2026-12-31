@@ -8,7 +8,6 @@ use axum::{
     routing::{delete, get, post},
     Router,
 };
-use std::net::SocketAddr;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -160,10 +159,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         .route("/api/account", get(api::account::get))
         .route("/api/account/links", post(api::account::link))
         .route("/api/account/links/:provider", delete(api::account::unlink))
-        .route(
-            "/api/verify",
-            post(api::solver::verify).layer(upload_limit.clone()),
-        )
+        .route("/api/verify", post(api::solver::verify).layer(upload_limit))
         .route("/api/submit", post(api::solver::submit).layer(upload_limit))
         .route("/api/jobs/:id", get(api::jobs::get))
         .route("/api/submissions/:id", get(api::submissions::get))
@@ -177,10 +173,10 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         .with_state(state);
 
     // Start server
-    let addr = SocketAddr::from(([0, 0, 0, 0], config.server_port));
+    let addr = format!("{}:{}", config.server_host, config.server_port);
     tracing::info!("Starting server on {}", addr);
 
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
     axum::serve(listener, app).await?;
 
     Ok(())

@@ -124,7 +124,6 @@ jobs:
     frontend-e2e:
         name: Frontend E2E
         runs-on: ubuntu-latest
-        needs: [rust-wasm] # needs WASM artifacts
         defaults:
             run:
                 working-directory: frontend
@@ -140,6 +139,17 @@ jobs:
 
             - name: Install dependencies
               run: npm ci
+
+            - name: Install Rust toolchain
+              uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+
+            - name: Install wasm-pack
+              run: cargo install wasm-pack
+
+            - name: Build the built-in solver
+              run: wasm-pack build ../solvers/mapf-astar --target web --out-dir ../../frontend/static/wasm
 
             - name: Install Playwright browsers
               run: npx playwright install --with-deps chromium

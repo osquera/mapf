@@ -1,6 +1,6 @@
 // Tests for SolverRunner service
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { SolverRunner, type SolverRunnerConfig } from './runner';
 import type { GridMap, Coordinate } from '$lib/types';
 

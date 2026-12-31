@@ -45,6 +45,9 @@ pub struct Scenario {
     entries: Vec<ScenarioEntry>,
 }
 
+/// (x, y)
+pub type Position = (u32, u32);
+
 impl Scenario {
     /// Parse a `.scen` file content.
     ///
@@ -139,7 +142,7 @@ impl Scenario {
 
     /// Extract (start, goal) coordinate pairs for all agents.
     /// Returns (starts, goals) where each is a Vec of (x, y).
-    pub fn agents(&self) -> (Vec<(u32, u32)>, Vec<(u32, u32)>) {
+    pub fn agents(&self) -> (Vec<Position>, Vec<Position>) {
         let starts = self
             .entries
             .iter()

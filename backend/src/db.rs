@@ -36,10 +36,6 @@ impl Database {
         sqlx::migrate!("./migrations").run(&self.pool).await?;
         Ok(())
     }
-
-    pub fn pool(&self) -> &PgPool {
-        &self.pool
-    }
 }
 
 // Database models
@@ -47,20 +43,22 @@ impl Database {
 #[derive(Debug, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
-    pub username: String,
-    pub email: String,
-    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct ApiKey {
     pub id: Uuid,
     pub user_id: Uuid,
-    pub key_hash: String,
-    pub name: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub revoked: bool,
+}
+
+pub struct NewSubmission<'a> {
+    pub user_id: Uuid,
+    pub solver_name: &'a str,
+    pub method: Option<&'a str>,
+    pub version: i32,
+    pub suite: &'a str,
+    pub wasm_hash: &'a str,
+    pub wasm: &'a [u8],
 }
 
 /// A claimed job. `attempts` identifies the claim, so a worker that lost its job
@@ -372,13 +370,7 @@ impl Database {
     /// Record a submission and queue one job per ladder of its suite.
     pub async fn queue_submission(
         &self,
-        user_id: Uuid,
-        solver_name: &str,
-        method: Option<&str>,
-        version: i32,
-        suite: &str,
-        wasm_hash: &str,
-        wasm: &[u8],
+        submission: NewSubmission<'_>,
         jobs: &[String],
     ) -> Result<Uuid, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
@@ -386,13 +378,13 @@ impl Database {
             "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version, method)
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
         )
-        .bind(user_id)
-        .bind(solver_name)
-        .bind(suite)
-        .bind(wasm_hash)
-        .bind(wasm)
-        .bind(version)
-        .bind(method)
+        .bind(submission.user_id)
+        .bind(submission.solver_name)
+        .bind(submission.suite)
+        .bind(submission.wasm_hash)
+        .bind(submission.wasm)
+        .bind(submission.version)
+        .bind(submission.method)
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO jobs (submission_id, request) SELECT $1, UNNEST($2::text[])")

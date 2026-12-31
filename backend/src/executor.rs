@@ -1,6 +1,7 @@
+//! WASM Component Model executor using wasmtime
+//! Loads and executes MAPF solvers with instruction counting and timeout
+
 use sha2::{Digest, Sha256};
-/// WASM Component Model executor using wasmtime
-/// Loads and executes MAPF solvers with instruction counting and timeout
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{error::Context, *};
