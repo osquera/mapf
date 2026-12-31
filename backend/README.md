@@ -91,10 +91,31 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 
 ### Job queue
 
-Requests are queued in the `jobs` table. `mapf-server worker` runs them one at a
-time, alternating between submissions and anonymous verify requests, while
-`mapf-server serve` only runs the web server. Plain `mapf-server` does both in one
-process, for development.
+Requests are queued in the `jobs` table and handled by three programs, so that a
+solver which breaks out of its sandbox finds nothing to steal or change:
+
+| Command | Has access to | Runs solvers |
+|---|---|---|
+| `mapf-server serve` | Database, internet | No |
+| `mapf-server worker` | Database, secret maps | No |
+| `mapf-server runner` | One solver and one level at a time | Yes |
+
+- The worker takes jobs, alternating between submissions and anonymous verify
+  requests, and sends one level at a time to the runner over a Unix socket
+  (`RUNNER_SOCKET`). It limits the size of the answer and checks every path itself.
+- The runner starts a new process for each level. Before looking at the solver,
+  that process permanently gives up opening files, using the network, starting
+  programs and signalling other processes (`src/sandbox.rs`). The runner tests this
+  when it starts, and refuses to run solvers if it doesn't work.
+- Inside that process, Wasmtime limits memory, instructions and time.
+
+A solver that breaks out could still send a wrong instruction count, so rerun top
+entries before you rely on their speed score. Install Wasmtime's security updates
+promptly (`cargo update -p wasmtime -p wasmtime-wasi`).
+
+Plain `mapf-server` runs the web server and a worker in one process, for
+development. Without `RUNNER_SOCKET` the worker starts the solver processes itself.
+They are locked down in the same way on Linux, and **not at all on other systems**.
 
 Run several workers for more throughput. If one dies, its job is retried once. At
 most 20 verify requests, and 3 submissions per user, can wait at a time.
@@ -181,6 +202,11 @@ exact limits are chosen at random with the maps, and stored next to them in
 mapf-server generate-secret-maps /opt/mapf/secret-maps
 # Then set SECRET_MAPS_DIR=/opt/mapf/secret-maps for the worker
 
+# Or with Docker Compose, in the folder with docker-compose.yml. Then restart the worker
+mkdir -p secret-maps
+docker run --rm -u "$(id -u)" -e DATABASE_URL=unused -v "$PWD/secret-maps:/out" \
+  mapf-server:latest /app/mapf-server generate-secret-maps /out
+
 mapf-server review         # list flagged submissions
 mapf-server approve <id>   # rank one anyway
 ```
@@ -197,7 +223,7 @@ task docker:run
 
 # Or build manually
 task docker:build
-docker run -p 3000:3000 --env-file .env mapf-server:latest
+docker run -p 3000:3000 -e DATABASE_URL=postgres://... mapf-server:latest
 ```
 
 ## Architecture
@@ -212,7 +238,9 @@ backend/
 │   ├── benchmark.rs      # Loads ranked levels from the server's own maps
 │   ├── validation.rs     # MAPF solution validation (ported from TS)
 │   ├── executor.rs       # Wasmtime Component Model executor
-│   ├── worker.rs         # Runs queued solver jobs
+│   ├── worker.rs         # Works through queued solver jobs
+│   ├── runner.rs         # Runs each level in a process of its own
+│   ├── sandbox.rs        # Locks those processes down
 │   ├── suites.rs         # Map groups solvers are ranked on
 │   ├── scoring.rs        # Points for a solved level
 │   ├── secret.rs         # Detects memorised answers with secret maps

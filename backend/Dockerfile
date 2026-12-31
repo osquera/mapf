@@ -39,6 +39,13 @@ COPY backend/migrations /app/migrations
 COPY maps/mapf-map /app/maps
 ENV MAPS_DIR=/app/maps
 
+# Nothing runs as root. The runner is a different user than the rest, and owns
+# the directory where it listens for solvers
+RUN useradd --system --uid 10001 mapf \
+    && useradd --system --uid 10002 mapf-runner \
+    && install -d -o mapf-runner -g mapf-runner /run/mapf-runner
+USER mapf
+
 # Expose port
 EXPOSE 3000
 

@@ -196,31 +196,76 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-Uploaded solvers are run by a second service. Create
-`/etc/systemd/system/mapf-worker.service` as a copy of the file above, with these
-changes under `[Service]`:
+Uploaded solvers are handled by two more services: a worker, which knows the
+secrets, and a runner, which executes the solvers and must know none.
+
+Create `/etc/systemd/system/mapf-worker.service` as a copy of the file above, with
+these changes under `[Service]`:
 
 ```ini
 ExecStart=/opt/mapf/mapf-server worker
 # Created once with: mapf-server generate-secret-maps /opt/mapf/secret-maps
 Environment="SECRET_MAPS_DIR=/opt/mapf/secret-maps"
-# At most one core. To reserve a specific one, use e.g. AllowedCPUs=1
-CPUQuota=100%
+Environment="RUNNER_SOCKET=/run/mapf-runner/runner.sock"
 MemoryMax=2G
 ```
 
-Keep the secret maps readable only by the `mapf` user:
+Keep secrets readable only by the `mapf` user, and create a user for the runner:
 
 ```bash
 sudo chown -R mapf:mapf /opt/mapf/secret-maps && sudo chmod 700 /opt/mapf/secret-maps
+sudo chmod 600 /etc/systemd/system/mapf-server.service /etc/systemd/system/mapf-worker.service
+sudo useradd --system --shell /usr/sbin/nologin mapf-runner
+sudo nano /etc/systemd/system/mapf-runner.service
 ```
+
+```ini
+[Unit]
+Description=MAPF Arena solver runner
+
+[Service]
+User=mapf-runner
+Group=mapf-runner
+ExecStart=/opt/mapf/mapf-server runner
+Environment="RUNNER_SOCKET=/run/mapf-runner/runner.sock"
+RuntimeDirectory=mapf-runner
+Restart=always
+RestartSec=5
+
+# Never give it a network, passwords or secret maps
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/opt/mapf/secret-maps -/opt/mapf/.env
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+
+# At most one core. To reserve a specific one, use e.g. AllowedCPUs=1
+CPUQuota=100%
+MemoryMax=2G
+MemorySwapMax=0
+TasksMax=256
+# If a solver uses too much memory, stop only that solver
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target
+```
+
+It is best to run the worker and the runner on a machine of their own, so that not
+even a hole in the Linux kernel leads to the website. The worker then connects to
+this server's database over a private network.
 
 Enable and start:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now mapf-server mapf-worker
-sudo systemctl status mapf-server mapf-worker
+sudo systemctl enable --now mapf-server mapf-runner mapf-worker
+sudo systemctl status mapf-server mapf-runner mapf-worker
 ```
 
 ## Monitoring

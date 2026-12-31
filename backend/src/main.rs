@@ -1,3 +1,4 @@
+use anyhow::Context;
 use axum::{
     extract::DefaultBodyLimit,
     http::{
@@ -25,6 +26,8 @@ mod executor;
 mod local_test;
 mod methods;
 mod oauth;
+mod runner;
+mod sandbox;
 mod scoring;
 mod secret;
 mod suites;
@@ -34,17 +37,30 @@ mod worker;
 use config::Config;
 use db::Database;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        ["test", wasm] => return local_test::run(wasm, suites::ALL).await,
-        ["test", wasm, suite] => return local_test::run(wasm, suite).await,
-        _ => {}
+        // These run solvers, so they must not load any settings with secrets
+        ["run-one"] => runner::run_one_main(),
+        ["check-sandbox"] => sandbox::check(),
+        ["runner"] => {
+            init_tracing();
+            let socket = std::env::var_os("RUNNER_SOCKET").context("RUNNER_SOCKET is not set")?;
+            let timeout = config::solver_timeout_secs()?;
+            tokio::runtime::Runtime::new()?.block_on(runner::serve(socket.as_ref(), timeout))
+        }
+        ["test", wasm] => {
+            tokio::runtime::Runtime::new()?.block_on(local_test::run(wasm, suites::ALL))
+        }
+        ["test", wasm, suite] => {
+            tokio::runtime::Runtime::new()?.block_on(local_test::run(wasm, suite))
+        }
+        _ => tokio::runtime::Runtime::new()?.block_on(run(&args)),
     }
+}
 
-    // Initialize tracing
+fn init_tracing() {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -52,6 +68,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
+}
+
+async fn run(args: &[&str]) -> anyhow::Result<()> {
+    init_tracing();
 
     // Load configuration
     dotenvy::dotenv().ok();
@@ -76,8 +96,8 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Database connected and migrations applied");
 
-    // In production the web server and the worker are separate, so solvers can't
-    // slow down or crash the site
+    // In production the web server, the worker and the runner are separate, so
+    // solvers can't slow down or crash the site
     match args[..] {
         [] => tokio::select! {
             result = serve(config.clone(), db.clone()) => result,
@@ -108,7 +128,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         _ => anyhow::bail!(
-            "Usage: mapf-server [serve | worker | review | approve <submission id> | \
+            "Usage: mapf-server [serve | worker | runner | review | approve <submission id> | \
              generate-secret-maps <directory> | release-levels | test <solver.wasm> [suite]]"
         ),
     }

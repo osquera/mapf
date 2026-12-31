@@ -10,6 +10,9 @@ services:
       POSTGRES_PASSWORD: mapf
     ports:
       - "5432:5432"
+    networks:
+      - default
+      - internal
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -44,14 +47,18 @@ services:
       SOLVER_INSTRUCTION_LIMIT: 10000000000
     ports:
       - "3000:3000"
+    networks:
+      - default
+      - internal
     restart: unless-stopped
 
-  # Runs the solvers, away from the web server
+  # Hands solvers to the runner and checks the answers. Never runs them itself
   worker:
     image: mapf-server:latest
     command: ["/app/mapf-server", "worker"]
     depends_on:
       - backend
+      - runner
     environment:
       DATABASE_URL: postgres://mapf:mapf@postgres/mapf_arena
       RUST_LOG: info,mapf_server=debug
@@ -59,13 +66,48 @@ services:
       SOLVER_INSTRUCTION_LIMIT: 10000000000
       SOLVER_MEMORY_MB: 512
       SECRET_MAPS_DIR: /secret-maps
+      RUNNER_SOCKET: /run/mapf-runner/runner.sock
     volumes:
       # Only the worker may see these, see README.md
       - ${SECRET_MAPS_DIR:-./secret-maps}:/secret-maps:ro
-    # At most one core. To reserve a specific one, use e.g. cpuset: "1"
-    cpus: 1.0
+      - runner_socket:/run/mapf-runner
+    networks:
+      - internal
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 2g
     restart: unless-stopped
 
+  # Runs untrusted solvers. Never give it a network, passwords or secret maps
+  runner:
+    image: mapf-server:latest
+    command: ["/app/mapf-server", "runner"]
+    user: mapf-runner
+    depends_on:
+      - backend
+    environment:
+      RUST_LOG: info
+      SOLVER_TIMEOUT_SECS: 30
+      RUNNER_SOCKET: /run/mapf-runner/runner.sock
+    volumes:
+      - runner_socket:/run/mapf-runner
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    # At most one core. To reserve a specific one, use e.g. cpuset: "1"
+    cpus: 1.0
+    mem_limit: 2g
+    memswap_limit: 2g
+    restart: unless-stopped
+
+networks:
+  # No access to the internet
+  internal:
+    internal: true
+
 volumes:
   postgres_data:
+  runner_socket:

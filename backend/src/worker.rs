@@ -1,6 +1,6 @@
-//! Runs queued solver jobs, one at a time. In production this is a process of its
-//! own (`mapf-server worker`), so solvers can't slow down or crash the web server.
-//! Start more workers to run more jobs in parallel.
+//! Works through queued solver jobs, one at a time. Solvers themselves execute in
+//! a runner (`runner.rs`); this process (`mapf-server worker`) hands them out and
+//! checks the answers. Start more workers to run more jobs in parallel.
 
 use std::{path::Path, time::Duration};
 
@@ -10,7 +10,7 @@ use crate::{
     bounds::{self, Bound},
     config::Config,
     db::{Database, Job, LevelResult},
-    executor::WasmExecutor,
+    runner,
     scoring::{self, LevelScore},
     secret::{self, Manifest, Sample, SecretMap},
     suites::{Ladder, SubmissionJob},
@@ -24,6 +24,7 @@ const HEARTBEAT: Duration = Duration::from_secs(5);
 const MAX_ATTEMPTS: i32 = 2;
 
 /// Time allowed per run on top of the solver timeout, to compile and validate.
+/// More than `runner::execute` can take, so this is only a safety net.
 const RUN_OVERHEAD: Duration = Duration::from_secs(300);
 
 /// Agents times timesteps that will be validated. The largest benchmark
@@ -33,9 +34,8 @@ const MAX_AGENT_STEPS: usize = 100_000_000;
 /// Larger solutions are scored but not sent back to the client.
 const MAX_RETURNED_STEPS: usize = 500_000;
 
-const MAX_ERROR_CHARS: usize = 1000;
-
 pub async fn run(config: Config, db: Database) -> anyhow::Result<()> {
+    runner::wait_until_ready(&config).await;
     tracing::info!("Worker started");
     // Compose mounts an empty folder if no secret maps have been generated
     let secret = match &config.secret_maps_dir {
@@ -181,8 +181,8 @@ async fn run_next(
         return Ok(true);
     }
 
-    // Compiling and validating are CPU-bound, so the job gets its own thread and
-    // this one stays free to send heartbeats.
+    // Validating is CPU-bound, so it gets its own thread and this one stays free
+    // to send heartbeats.
     let handle = tokio::runtime::Handle::current();
     let (task_config, task_work, wasm) = (config.clone(), work.clone(), job.wasm.clone());
     let mut task = tokio::task::spawn_blocking(move || {
@@ -322,16 +322,13 @@ fn level_result(ladder: &Ladder, num_agents: usize, response: &VerifyResponse) -
     }
 }
 
-/// The error can come from the solver, so it is shortened, and null characters
-/// are removed because Postgres can't store them.
 fn failure(error: &str) -> VerifyResponse {
-    let error = error.chars().filter(|&c| c != '\0');
     VerifyResponse {
         valid: false,
         solution: None,
         validation_errors: vec![],
         stats: ExecutionStats::default(),
-        error: Some(error.take(MAX_ERROR_CHARS).collect()),
+        error: Some(error.to_string()),
     }
 }
 
@@ -343,16 +340,7 @@ async fn evaluate(
 ) -> anyhow::Result<VerifyResponse> {
     let Problem { map, starts, goals } = problem;
 
-    let executor = WasmExecutor::new(
-        config.solver_timeout_secs,
-        config.solver_instruction_limit,
-        config.solver_memory_mb,
-    )
-    .map_err(|e| anyhow::anyhow!("Failed to create executor: {:#}", e))?;
-    let result = executor
-        .execute(wasm, map, starts, goals)
-        .await
-        .map_err(|e| anyhow::anyhow!("Execution failed: {:#}", e))?;
+    let result = runner::execute(config, wasm, problem).await?;
 
     let mut stats = ExecutionStats {
         instruction_count: result.stats.instruction_count,
@@ -390,16 +378,4 @@ async fn evaluate(
         stats,
         error: None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cleans_up_solver_errors() {
-        let error = failure(&format!("a\0b{}", "é".repeat(5000))).error.unwrap();
-        assert!(error.starts_with("abé"));
-        assert_eq!(error.chars().count(), MAX_ERROR_CHARS);
-    }
 }

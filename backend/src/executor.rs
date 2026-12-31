@@ -34,7 +34,6 @@ const FUEL_YIELD_INTERVAL: u64 = 10_000_000;
 pub struct SolverStats {
     pub instruction_count: Option<u64>,
     pub execution_time_ms: u64,
-    pub fuel_consumed: Option<u64>,
 }
 
 /// Result from solver execution
@@ -58,6 +57,8 @@ impl WasmExecutor {
         // Configure engine with fuel metering for instruction counting
         let mut config = Config::new();
         config.wasm_component_model(true);
+        // Would need files, which solver processes can't open
+        config.memory_init_cow(false);
         config.consume_fuel(true);
         config.epoch_interruption(true);
         // Would otherwise differ between processors
@@ -164,7 +165,6 @@ impl WasmExecutor {
             stats: SolverStats {
                 instruction_count: Some(fuel_consumed),
                 execution_time_ms,
-                fuel_consumed: Some(fuel_consumed),
             },
         })
     }

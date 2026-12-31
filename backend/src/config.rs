@@ -18,11 +18,19 @@ pub struct Config {
     pub oauth_providers: Vec<Provider>,
     /// Secret maps for the memorisation check; only workers need them
     pub secret_maps_dir: Option<PathBuf>,
+    /// Where the runner listens. Without it, workers start solver processes
+    /// themselves, which is meant for development.
+    pub runner_socket: Option<PathBuf>,
 }
 
 /// Room for the JSON part of a solver upload. The largest benchmark map
 /// (orz900d, ~1M tiles) takes about 2 MB.
 const MAX_REQUEST_JSON_BYTES: usize = 4 * 1024 * 1024;
+
+pub fn solver_timeout_secs() -> anyhow::Result<u64> {
+    let secs = env::var("SOLVER_TIMEOUT_SECS");
+    Ok(secs.unwrap_or_else(|_| "30".to_string()).parse()?)
+}
 
 impl Config {
     pub fn max_wasm_bytes(&self) -> usize {
@@ -62,9 +70,7 @@ impl Config {
             max_wasm_size_mb: env::var("MAX_WASM_SIZE_MB")
                 .unwrap_or_else(|_| "10".to_string())
                 .parse()?,
-            solver_timeout_secs: env::var("SOLVER_TIMEOUT_SECS")
-                .unwrap_or_else(|_| "30".to_string())
-                .parse()?,
+            solver_timeout_secs: solver_timeout_secs()?,
             solver_instruction_limit: env::var("SOLVER_INSTRUCTION_LIMIT")
                 .unwrap_or_else(|_| "10000000000".to_string())
                 .parse()?,
@@ -76,6 +82,7 @@ impl Config {
                 .into(),
             oauth_providers: oauth::from_env(),
             secret_maps_dir: env::var_os("SECRET_MAPS_DIR").map(PathBuf::from),
+            runner_socket: env::var_os("RUNNER_SOCKET").map(PathBuf::from),
         })
     }
 }

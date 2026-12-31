@@ -45,6 +45,11 @@ dotenvy = "0.15"
 # Shared MAPF types
 mapf-core = { path = "../solvers/mapf-core" }
 
+# Sandbox for solver processes
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+seccompiler = "0.5"
+
 [features]
 # Only for tests/e2e.rs: a second version of the levels, and fewer stored solvers
 e2e = []
