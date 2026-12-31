@@ -29,11 +29,7 @@
 
 <section class="demo">
 	<h2>Sample Map</h2>
-	<MapViewer
-		width={16}
-		height={16}
-		tiles={new Uint8Array(256).fill(1)}
-	/>
+	<MapViewer width={16} height={16} tiles={new Uint8Array(256).fill(1)} />
 </section>
 
 <style>

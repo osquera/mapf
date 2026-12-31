@@ -1,8 +1,4 @@
-use axum::{
-    async_trait,
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -66,10 +62,7 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
             .ok_or_else(|| AppError::Auth("Invalid API key".to_string()))?;
 
         // Update last used timestamp
-        state
-            .db
-            .update_api_key_last_used(api_key_record.id)
-            .await?;
+        state.db.update_api_key_last_used(api_key_record.id).await?;
 
         Ok(AuthenticatedUser {
             user_id: api_key_record.user_id,

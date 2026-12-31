@@ -149,8 +149,8 @@
 		</select>
 	</label>
 	<p class="hint">
-		Solvers submitted to all maps are also ranked in every group. We also
-		run each solver on secret maps, to check that it hasn't memorised the public ones.
+		Solvers submitted to all maps are also ranked in every group. We also run each solver on secret
+		maps, to check that it hasn't memorised the public ones.
 	</p>
 	<label>
 		API key
@@ -203,8 +203,8 @@
 	<button type="submit" disabled={busy}>Create API key</button>
 	{#if newApiKey}
 		<div class="success">
-			Your API key is <code>{newApiKey}</code>. Save it now, it won't be shown again.
-			You can <a href="/account">link your GitHub account or ORCID iD</a> with it.
+			Your API key is <code>{newApiKey}</code>. Save it now, it won't be shown again. You can
+			<a href="/account">link your GitHub account or ORCID iD</a> with it.
 		</div>
 	{/if}
 </form>
@@ -221,8 +221,8 @@
 		<li>Maximum binary size: 10 MB</li>
 	</ul>
 	<p>
-		We store the files of the 20 best solvers in each ranking, to run them on levels we add later. We
-		don't publish them. All other files are deleted after running.
+		We store the files of the 20 best solvers in each ranking, to run them on levels we add later.
+		We don't publish them. All other files are deleted after running.
 	</p>
 </div>
 

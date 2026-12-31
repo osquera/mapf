@@ -107,7 +107,10 @@ impl Work {
             Work::SecretCheck(maps) => {
                 let mut samples = Vec::new();
                 for map in maps {
-                    let dir = config.secret_maps_dir.as_deref().unwrap_or(&config.maps_dir);
+                    let dir = config
+                        .secret_maps_dir
+                        .as_deref()
+                        .unwrap_or(&config.maps_dir);
                     let results = climb(config, wasm, dir, &secret_ladder(map)).await;
                     samples.extend(results.into_iter().map(|r| secret_sample(map, r)));
                 }
@@ -185,9 +188,8 @@ async fn run_next(
     // to send heartbeats.
     let handle = tokio::runtime::Handle::current();
     let (task_config, task_work, wasm) = (config.clone(), work.clone(), job.wasm.clone());
-    let mut task = tokio::task::spawn_blocking(move || {
-        handle.block_on(task_work.run(&task_config, &wasm))
-    });
+    let mut task =
+        tokio::task::spawn_blocking(move || handle.block_on(task_work.run(&task_config, &wasm)));
 
     let run_limit = Duration::from_secs(config.solver_timeout_secs) + RUN_OVERHEAD;
     // There is nothing to run for the check if there are no secret maps
@@ -229,7 +231,8 @@ async fn finish(
     let recorded = match output {
         Output::Verify(response) => {
             let response = serde_json::to_string(&response)?;
-            db.finish_job(job, Some(&response), &[], &[], limits).await?
+            db.finish_job(job, Some(&response), &[], &[], limits)
+                .await?
         }
         Output::Levels(levels) => db.finish_job(job, None, &levels, &[], limits).await?,
         Output::Secret(levels) => db.finish_job(job, None, &[], &levels, limits).await?,
@@ -264,10 +267,16 @@ pub async fn climb(
         if !response.valid {
             failed_at.get_or_insert(num_agents);
         }
-        let simple = lower_bound.map(|cost| Bound { cost, reachable: false });
+        let simple = lower_bound.map(|cost| Bound {
+            cost,
+            reachable: false,
+        });
         let best = bounds::find(&ladder.scenario_id, num_agents).or(simple);
         if response.valid && response.stats.cost < best.map(|best| best.cost) {
-            tracing::error!("bounds.tsv is wrong for {} with {num_agents} agents", ladder.scenario_id);
+            tracing::error!(
+                "bounds.tsv is wrong for {} with {num_agents} agents",
+                ladder.scenario_id
+            );
         }
         results.push(LevelResult {
             score: level_score(&response, best),
@@ -288,7 +297,10 @@ async fn run_level(
     let (map, scenario) = (&ladder.map_name, &ladder.scenario_id);
     let problem = benchmark::load(maps_dir, map, scenario, num_agents).await?;
     let response = evaluate(config, wasm, &problem).await?;
-    let lower_bound = response.valid.then(|| scoring::lower_bound(&problem)).flatten();
+    let lower_bound = response
+        .valid
+        .then(|| scoring::lower_bound(&problem))
+        .flatten();
     Ok((response, lower_bound))
 }
 

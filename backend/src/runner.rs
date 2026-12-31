@@ -79,7 +79,11 @@ pub async fn wait_until_ready(config: &Config) {
 }
 
 /// Run a solver on one level. The result must be treated as hostile.
-pub async fn execute(config: &Config, wasm: &[u8], problem: &Problem) -> anyhow::Result<SolverResult> {
+pub async fn execute(
+    config: &Config,
+    wasm: &[u8],
+    problem: &Problem,
+) -> anyhow::Result<SolverResult> {
     let request = serde_json::to_vec(&Request {
         map: problem.map.clone(),
         starts: problem.starts.clone(),
@@ -99,7 +103,10 @@ pub async fn execute(config: &Config, wasm: &[u8], problem: &Problem) -> anyhow:
                     tokio::time::timeout(limit, exchange(reader, writer, &request, wasm)).await
                 }
                 None => {
-                    let mut child = run_one()?.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+                    let mut child = run_one()?
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .spawn()?;
                     let writer = child.stdin.take().context("No stdin")?;
                     let reader = child.stdout.take().context("No stdout")?;
                     tokio::time::timeout(limit, exchange(reader, writer, &request, wasm)).await
@@ -197,7 +204,10 @@ mod socket {
             .arg("check-sandbox")
             .status()
             .await?;
-        ensure!(check.success(), "Refusing to run solvers without a working sandbox");
+        ensure!(
+            check.success(),
+            "Refusing to run solvers without a working sandbox"
+        );
 
         // Left over from an earlier run
         if socket.exists() {
@@ -381,7 +391,9 @@ mod tests {
         let paths = vec![path(&[(1, 2), (1, i32::MAX)]), path(&[]), path(&[(0, 7)])];
         let mut bytes = Vec::new();
         let result = SolverResult {
-            solution: Some(Solution { paths: paths.clone() }),
+            solution: Some(Solution {
+                paths: paths.clone(),
+            }),
             error: None,
             stats: SolverStats {
                 instruction_count: Some(5),
@@ -402,14 +414,23 @@ mod tests {
         let max = usize::MAX;
 
         assert!(read(b"").await.is_err(), "nothing");
-        assert!(read(&u64::MAX.to_le_bytes()).await.is_err(), "endless header");
+        assert!(
+            read(&u64::MAX.to_le_bytes()).await.is_err(),
+            "endless header"
+        );
         assert!(read(&response("{}", b"")).await.is_err(), "wrong header");
         let huge = format!(r#"{{"path_lengths":[{max},{max}],"error":null,{stats}}}"#);
         assert!(read(&response(&huge, b"")).await.is_err(), "endless paths");
         let short = format!(r#"{{"path_lengths":[2],"error":null,{stats}}}"#);
-        assert!(read(&response(&short, &[0; 8])).await.is_err(), "missing steps");
+        assert!(
+            read(&response(&short, &[0; 8])).await.is_err(),
+            "missing steps"
+        );
 
-        let long = format!(r#"{{"path_lengths":null,"error":"{}",{stats}}}"#, "é".repeat(5000));
+        let long = format!(
+            r#"{{"path_lengths":null,"error":"{}",{stats}}}"#,
+            "é".repeat(5000)
+        );
         let error = read(&response(&long, b"")).await.unwrap().error.unwrap();
         assert_eq!(error.chars().count(), MAX_ERROR_CHARS);
     }

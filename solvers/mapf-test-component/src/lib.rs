@@ -21,9 +21,9 @@ impl Guest for Component {
     ) -> Result<Vec<Path>, String> {
         // Simple "Wait at start" solver for testing
         // For each agent, just return a path containing the start position
-        
+
         let mut paths = Vec::new();
-        
+
         for (i, start) in starts.iter().enumerate() {
             // Check if goal is reachable (trivial check)
             if i >= goals.len() {
@@ -33,8 +33,14 @@ impl Guest for Component {
             // Just stay at start for 1 step
             paths.push(Path {
                 steps: vec![
-                    Coordinate { x: start.x, y: start.y },
-                    Coordinate { x: start.x, y: start.y } // Wait
+                    Coordinate {
+                        x: start.x,
+                        y: start.y,
+                    },
+                    Coordinate {
+                        x: start.x,
+                        y: start.y,
+                    }, // Wait
                 ],
             });
         }
@@ -44,4 +50,3 @@ impl Guest for Component {
 }
 
 export!(Component);
-

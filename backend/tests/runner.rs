@@ -34,7 +34,12 @@ fn run_one(wasm: &[u8]) -> (serde_json::Value, Vec<u8>) {
         stdin.write_all(part).unwrap();
     }
     let mut answer = Vec::new();
-    child.stdout.take().unwrap().read_to_end(&mut answer).unwrap();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut answer)
+        .unwrap();
     assert!(child.wait().unwrap().success());
 
     let length = u64::from_le_bytes(answer[..8].try_into().unwrap()) as usize;

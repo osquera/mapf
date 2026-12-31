@@ -26,9 +26,19 @@ const VERSIONS: &[Version] = &[
             | "random-64-64-20" | "room-32-32-4" | "maze-32-32-2" | "maze-32-32-4" | "den312d" => {
                 &[10, 30, 90]
             }
-            "empty-48-48" | "maze-128-128-1" | "maze-128-128-2" | "maze-128-128-10"
-            | "warehouse-20-40-10-2-2" | "Paris_1_256" | "brc202d" | "lak303d" | "orz900d"
-            | "w_woundedcoast" | "London_0_512" | "NewYork_0_512" | "AcrosstheCape"
+            "empty-48-48"
+            | "maze-128-128-1"
+            | "maze-128-128-2"
+            | "maze-128-128-10"
+            | "warehouse-20-40-10-2-2"
+            | "Paris_1_256"
+            | "brc202d"
+            | "lak303d"
+            | "orz900d"
+            | "w_woundedcoast"
+            | "London_0_512"
+            | "NewYork_0_512"
+            | "AcrosstheCape"
             | "GhostTown" => &[10, 30, 90, 300, 1000],
             _ => &[10, 30, 90, 300],
         },
@@ -95,7 +105,12 @@ const GROUPS_V1: &[(&str, &[&str])] = &[
     ),
     (
         "large",
-        &["London_0_512", "NewYork_0_512", "AcrosstheCape", "GhostTown"],
+        &[
+            "London_0_512",
+            "NewYork_0_512",
+            "AcrosstheCape",
+            "GhostTown",
+        ],
     ),
 ];
 
@@ -116,7 +131,9 @@ pub struct Ladder {
 pub enum SubmissionJob {
     Ladder(Ladder),
     /// Run the secret twins of these maps, see `secret.rs`
-    SecretCheck { public_maps: Vec<String> },
+    SecretCheck {
+        public_maps: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -203,7 +220,10 @@ mod tests {
         for ladder in find(1, ALL).unwrap().ladders {
             let mut fits = Vec::new();
             for n in [10, 30, 90, 300, 1000] {
-                if crate::benchmark::load(dir, &ladder.map_name, &ladder.scenario_id, n).await.is_ok() {
+                if crate::benchmark::load(dir, &ladder.map_name, &ladder.scenario_id, n)
+                    .await
+                    .is_ok()
+                {
                     fits.push(n);
                 }
             }

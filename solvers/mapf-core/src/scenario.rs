@@ -94,17 +94,21 @@ impl Scenario {
             }
 
             let parse_u32 = |idx: usize, name: &str| -> Result<u32, ScenarioError> {
-                parts[idx].parse().map_err(|_| ScenarioError::MalformedEntry {
-                    line: line_no + 1,
-                    reason: format!("invalid {}: {}", name, parts[idx]),
-                })
+                parts[idx]
+                    .parse()
+                    .map_err(|_| ScenarioError::MalformedEntry {
+                        line: line_no + 1,
+                        reason: format!("invalid {}: {}", name, parts[idx]),
+                    })
             };
 
             let parse_f64 = |idx: usize, name: &str| -> Result<f64, ScenarioError> {
-                parts[idx].parse().map_err(|_| ScenarioError::MalformedEntry {
-                    line: line_no + 1,
-                    reason: format!("invalid {}: {}", name, parts[idx]),
-                })
+                parts[idx]
+                    .parse()
+                    .map_err(|_| ScenarioError::MalformedEntry {
+                        line: line_no + 1,
+                        reason: format!("invalid {}: {}", name, parts[idx]),
+                    })
             };
 
             entries.push(ScenarioEntry {
@@ -136,7 +140,11 @@ impl Scenario {
     /// Extract (start, goal) coordinate pairs for all agents.
     /// Returns (starts, goals) where each is a Vec of (x, y).
     pub fn agents(&self) -> (Vec<(u32, u32)>, Vec<(u32, u32)>) {
-        let starts = self.entries.iter().map(|e| (e.start_x, e.start_y)).collect();
+        let starts = self
+            .entries
+            .iter()
+            .map(|e| (e.start_x, e.start_y))
+            .collect();
         let goals = self.entries.iter().map(|e| (e.goal_x, e.goal_y)).collect();
         (starts, goals)
     }

@@ -34,7 +34,11 @@ pub struct LinkRequest {
 /// GET /api/auth/providers
 /// Services whose accounts can be linked
 pub async fn providers(State(state): State<AppState>) -> Result<Json<Vec<ProviderInfo>>> {
-    let providers = state.config.oauth_providers.iter().map(|provider| provider.info());
+    let providers = state
+        .config
+        .oauth_providers
+        .iter()
+        .map(|provider| provider.info());
     Ok(Json(providers.collect::<anyhow::Result<_>>()?))
 }
 
@@ -70,7 +74,10 @@ pub async fn link(
                 provider.name()
             ))
         })?;
-    state.db.link_account(auth.user_id, provider.id(), &identity).await?;
+    state
+        .db
+        .link_account(auth.user_id, provider.id(), &identity)
+        .await?;
     get(State(state), auth).await
 }
 

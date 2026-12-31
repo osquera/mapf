@@ -1,6 +1,5 @@
 /// Path validation for MAPF solutions - Rust port of validation.ts
 /// Ensures solvers follow the rules: cardinal moves only, no collisions
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,10 +382,22 @@ mod tests {
 
     #[test]
     fn test_cardinal_moves() {
-        assert!(is_cardinal_move(&Coordinate { x: 0, y: 0 }, &Coordinate { x: 1, y: 0 }));
-        assert!(is_cardinal_move(&Coordinate { x: 0, y: 0 }, &Coordinate { x: 0, y: 1 }));
-        assert!(is_cardinal_move(&Coordinate { x: 0, y: 0 }, &Coordinate { x: 0, y: 0 }));
-        assert!(!is_cardinal_move(&Coordinate { x: 0, y: 0 }, &Coordinate { x: 1, y: 1 }));
+        assert!(is_cardinal_move(
+            &Coordinate { x: 0, y: 0 },
+            &Coordinate { x: 1, y: 0 }
+        ));
+        assert!(is_cardinal_move(
+            &Coordinate { x: 0, y: 0 },
+            &Coordinate { x: 0, y: 1 }
+        ));
+        assert!(is_cardinal_move(
+            &Coordinate { x: 0, y: 0 },
+            &Coordinate { x: 0, y: 0 }
+        ));
+        assert!(!is_cardinal_move(
+            &Coordinate { x: 0, y: 0 },
+            &Coordinate { x: 1, y: 1 }
+        ));
     }
 
     #[test]
@@ -405,7 +416,10 @@ mod tests {
             ],
         };
         let error = validate_path_cardinal(&path, 0).unwrap_err();
-        assert!(matches!(error.error_type, ValidationErrorType::DiagonalMove));
+        assert!(matches!(
+            error.error_type,
+            ValidationErrorType::DiagonalMove
+        ));
     }
 
     fn coord(x: i32, y: i32) -> Coordinate {
@@ -491,11 +505,7 @@ mod tests {
     #[test]
     fn test_stops_at_first_error() {
         // Two diagonal moves, and then the wrong goal
-        let result = validate(
-            &[&[(0, 0), (1, 1), (2, 2)]],
-            &[coord(0, 0)],
-            &[coord(3, 3)],
-        );
+        let result = validate(&[&[(0, 0), (1, 1), (2, 2)]], &[coord(0, 0)], &[coord(3, 3)]);
         assert!(!result.valid);
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].timestep, Some(0));

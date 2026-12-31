@@ -56,7 +56,10 @@ fn generate(map: &GridMap, name: &str, n: u64) -> (String, usize) {
         }
         let distance = distances(&tiles, width, start);
         let longest = distance.iter().flatten().max().copied().unwrap_or(0);
-        in_bucket.resize(in_bucket.len().max((longest / BUCKET_LENGTH) as usize + 1), 0);
+        in_bucket.resize(
+            in_bucket.len().max((longest / BUCKET_LENGTH) as usize + 1),
+            0,
+        );
 
         let open: Vec<u32> = (0..=longest / BUCKET_LENGTH)
             .filter(|&bucket| in_bucket[bucket as usize] < PER_BUCKET)

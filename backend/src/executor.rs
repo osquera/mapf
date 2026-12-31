@@ -1,10 +1,9 @@
+use sha2::{Digest, Sha256};
 /// WASM Component Model executor using wasmtime
 /// Loads and executes MAPF solvers with instruction counting and timeout
-
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{error::Context, *};
-use sha2::{Digest, Sha256};
 use wasmtime_wasi::{
     p2::bindings::clocks::wall_clock::Datetime, Deterministic, WasiCtx, WasiCtxBuilder,
     WasiCtxView, WasiView,
@@ -124,12 +123,7 @@ impl WasmExecutor {
             solver
                 .mapf_solver_solver()
                 .call_solve(
-                    &mut store,
-                    &map.tiles,
-                    map.width,
-                    map.height,
-                    &starts,
-                    &goals,
+                    &mut store, &map.tiles, map.width, map.height, &starts, &goals,
                 )
                 .await
         };
@@ -207,15 +201,15 @@ fn from_wit_paths(paths: Vec<wit::Path>) -> Solution {
 /// time would give a solver that looks at it a different score in every run.
 fn use_instruction_clock(linker: &mut Linker<ServerWasiState>) -> Result<()> {
     fn elapsed(store: &StoreContextMut<ServerWasiState>) -> Result<Duration> {
-        Ok(Duration::from_nanos(store.data().fuel_limit - store.get_fuel()?))
+        Ok(Duration::from_nanos(
+            store.data().fuel_limit - store.get_fuel()?,
+        ))
     }
 
     linker.allow_shadowing(true);
     linker
         .instance("wasi:clocks/monotonic-clock@0.2.12")?
-        .func_wrap("now", |store, ()| {
-            Ok((elapsed(&store)?.as_nanos() as u64,))
-        })?;
+        .func_wrap("now", |store, ()| Ok((elapsed(&store)?.as_nanos() as u64,)))?;
     linker
         .instance("wasi:clocks/wall-clock@0.2.12")?
         .func_wrap("now", |store, ()| {
@@ -333,7 +327,11 @@ mod tests {
     fn solver(mode: &str) -> Vec<u8> {
         let mut wasm = include_bytes!("../tests/solver.wasm").to_vec();
         let marker = b"MODE=plan       ";
-        let at = wasm.windows(marker.len()).position(|w| w == marker).unwrap() + 5;
+        let at = wasm
+            .windows(marker.len())
+            .position(|w| w == marker)
+            .unwrap()
+            + 5;
         wasm[at..at + 11].copy_from_slice(format!("{mode:<11}").as_bytes());
         wasm
     }
@@ -354,9 +352,15 @@ mod tests {
         let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
         // "plan" uses a `HashMap`, which is seeded with a random number
         for mode in ["plan", "vary", "timed"] {
-            let (a, b) = (run_mode(&executor, mode).await, run_mode(&executor, mode).await);
+            let (a, b) = (
+                run_mode(&executor, mode).await,
+                run_mode(&executor, mode).await,
+            );
             assert_eq!(a.error, b.error, "{mode}");
-            assert_eq!(a.stats.instruction_count, b.stats.instruction_count, "{mode}");
+            assert_eq!(
+                a.stats.instruction_count, b.stats.instruction_count,
+                "{mode}"
+            );
         }
     }
 

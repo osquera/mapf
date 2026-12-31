@@ -72,7 +72,12 @@ pub fn from_env() -> Vec<Provider> {
         })
     };
     [
-        provider(Kind::GitHub, "GITHUB", "https://github.com", "https://api.github.com"),
+        provider(
+            Kind::GitHub,
+            "GITHUB",
+            "https://github.com",
+            "https://api.github.com",
+        ),
         provider(Kind::Orcid, "ORCID", "https://orcid.org", ""),
     ]
     .into_iter()
@@ -148,7 +153,10 @@ impl Provider {
                     orcid: String,
                 }
                 let Token { orcid } = send(request).await?;
-                Ok(Identity { id: orcid.clone(), handle: orcid })
+                Ok(Identity {
+                    id: orcid.clone(),
+                    handle: orcid,
+                })
             }
             Kind::GitHub => {
                 // Errors may come with status 200, but then there is no token
@@ -162,9 +170,14 @@ impl Provider {
                     login: String,
                 }
                 let Token { access_token } = send(request).await?;
-                let request = client.get(format!("{}/user", self.api_url)).bearer_auth(access_token);
+                let request = client
+                    .get(format!("{}/user", self.api_url))
+                    .bearer_auth(access_token);
                 let User { id, login } = send(request).await?;
-                Ok(Identity { id: id.to_string(), handle: login })
+                Ok(Identity {
+                    id: id.to_string(),
+                    handle: login,
+                })
             }
         }
     }
@@ -172,7 +185,11 @@ impl Provider {
 
 async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> anyhow::Result<T> {
     let response = request.header("Accept", "application/json").send().await?;
-    response.error_for_status()?.json().await.context("Unexpected answer")
+    response
+        .error_for_status()?
+        .json()
+        .await
+        .context("Unexpected answer")
 }
 
 #[cfg(test)]

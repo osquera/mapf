@@ -15,8 +15,7 @@ use crate::{
     auth::AuthenticatedUser,
     benchmark::Problem,
     error::{AppError, Result},
-    methods,
-    suites,
+    methods, suites,
     validation::{self, Coordinate, GridMap},
 };
 

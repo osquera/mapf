@@ -60,11 +60,18 @@ fn astar_cardinal_only_path() {
     assert!(result.is_some());
     let path = result.unwrap();
     // Manhattan distance = 4, so path must be exactly 5 steps (start + 4 moves)
-    assert_eq!(path.steps.len(), 5, "Path should use Manhattan distance (4 moves)");
+    assert_eq!(
+        path.steps.len(),
+        5,
+        "Path should use Manhattan distance (4 moves)"
+    );
     assert_eq!(*path.steps.first().unwrap(), Coordinate { x: 0, y: 0 });
     assert_eq!(*path.steps.last().unwrap(), Coordinate { x: 2, y: 2 });
     // Verify all moves are cardinal (no diagonals)
-    assert!(path.is_valid_cardinal(), "Path must use only cardinal moves");
+    assert!(
+        path.is_valid_cardinal(),
+        "Path must use only cardinal moves"
+    );
 }
 
 #[test]
@@ -149,7 +156,7 @@ fn path_cardinal_validation() {
     };
     assert!(valid_path.is_valid_cardinal());
     assert_eq!(valid_path.cost(), 3);
-    
+
     // Invalid path with diagonal move
     let invalid_path = Path {
         steps: vec![
@@ -171,7 +178,10 @@ fn path_with_noop_validation() {
             Coordinate { x: 2, y: 0 }, // East
         ],
     };
-    assert!(path_with_wait.is_valid_cardinal(), "Path with NoOp should be valid");
+    assert!(
+        path_with_wait.is_valid_cardinal(),
+        "Path with NoOp should be valid"
+    );
     assert_eq!(path_with_wait.cost(), 3); // 3 timesteps (move, wait, move)
 }
 
@@ -201,27 +211,31 @@ fn multiagent_intersecting_paths_diagonal() {
     // Agent 1: (4,0) -> (0,4) - diagonal path via center
     // Their optimal paths cross at (2,2)
     let map = open_5x5();
-    let agents = vec![
-        ((0, 0), (4, 4)),
-        ((4, 0), (0, 4)),
-    ];
-    
+    let agents = vec![((0, 0), (4, 4)), ((4, 0), (0, 4))];
+
     let result = solve_mapf(&map, 5, 5, &agents);
-    assert!(result.is_some(), "Should find paths for intersecting agents");
+    assert!(
+        result.is_some(),
+        "Should find paths for intersecting agents"
+    );
     let paths = result.unwrap();
     assert_eq!(paths.len(), 2);
-    
+
     // Both paths should be valid (cardinal moves + NoOp)
     for (i, path) in paths.iter().enumerate() {
-        assert!(path.is_valid_cardinal(), "Agent {} path must use only cardinal moves or NoOp", i);
+        assert!(
+            path.is_valid_cardinal(),
+            "Agent {} path must use only cardinal moves or NoOp",
+            i
+        );
     }
-    
+
     // Verify correct start/end positions
     assert_eq!(paths[0].steps.first().unwrap(), &Coordinate { x: 0, y: 0 });
     assert_eq!(paths[0].steps.last().unwrap(), &Coordinate { x: 4, y: 4 });
     assert_eq!(paths[1].steps.first().unwrap(), &Coordinate { x: 4, y: 0 });
     assert_eq!(paths[1].steps.last().unwrap(), &Coordinate { x: 0, y: 4 });
-    
+
     // Verify no collisions
     verify_no_collisions(&paths);
 }
@@ -234,20 +248,23 @@ fn multiagent_intersecting_paths_cross() {
     // Their paths MUST cross at (2,2)
     let map = open_5x5();
     let agents = vec![
-        ((0, 2), (4, 2)),  // horizontal
-        ((2, 0), (2, 4)),  // vertical
+        ((0, 2), (4, 2)), // horizontal
+        ((2, 0), (2, 4)), // vertical
     ];
-    
+
     let result = solve_mapf(&map, 5, 5, &agents);
-    assert!(result.is_some(), "Should find paths for perpendicular crossing agents");
+    assert!(
+        result.is_some(),
+        "Should find paths for perpendicular crossing agents"
+    );
     let paths = result.unwrap();
     assert_eq!(paths.len(), 2);
-    
+
     // Both paths must pass through or around (2,2)
     for (i, path) in paths.iter().enumerate() {
         assert!(path.is_valid_cardinal(), "Agent {} path must be valid", i);
     }
-    
+
     // Verify no collisions at intersection
     verify_no_collisions(&paths);
 }
@@ -259,21 +276,22 @@ fn multiagent_arena_sample() {
     // Agent 1: (15,0) -> (0,15)
     // These paths intersect along the diagonal
     let map = open_16x16();
-    let agents = vec![
-        ((0, 0), (15, 15)),
-        ((15, 0), (0, 15)),
-    ];
-    
+    let agents = vec![((0, 0), (15, 15)), ((15, 0), (0, 15))];
+
     let result = solve_mapf(&map, 16, 16, &agents);
     assert!(result.is_some(), "Should find paths for arena sample");
     let paths = result.unwrap();
     assert_eq!(paths.len(), 2);
-    
+
     // Verify cardinal moves only (including NoOp)
     for (i, path) in paths.iter().enumerate() {
-        assert!(path.is_valid_cardinal(), "Agent {} path must use only cardinal moves or NoOp", i);
+        assert!(
+            path.is_valid_cardinal(),
+            "Agent {} path must use only cardinal moves or NoOp",
+            i
+        );
     }
-    
+
     // Verify no collisions
     verify_no_collisions(&paths);
 }
@@ -285,21 +303,18 @@ fn multiagent_head_on_corridor() {
     // Agent 0: (0,0) -> (4,0)
     // Agent 1: (4,0) -> (0,0)
     let map = open_5x5();
-    let agents = vec![
-        ((0, 0), (4, 0)),
-        ((4, 0), (0, 0)),
-    ];
-    
+    let agents = vec![((0, 0), (4, 0)), ((4, 0), (0, 0))];
+
     let result = solve_mapf(&map, 5, 5, &agents);
     assert!(result.is_some(), "Should find paths for head-on agents");
     let paths = result.unwrap();
-    
+
     // At least one agent should have waited (NoOp) or taken a detour
     // Both paths must be valid
     for (i, path) in paths.iter().enumerate() {
         assert!(path.is_valid_cardinal(), "Agent {} path must be valid", i);
     }
-    
+
     // Verify no collisions (edge or vertex)
     verify_no_collisions(&paths);
 }
@@ -311,20 +326,17 @@ fn multiagent_swap_positions() {
     // Agent 1: (1,0) -> (0,0)
     // This is an edge collision scenario - direct swap is illegal
     let map = open_5x5();
-    let agents = vec![
-        ((0, 0), (1, 0)),
-        ((1, 0), (0, 0)),
-    ];
-    
+    let agents = vec![((0, 0), (1, 0)), ((1, 0), (0, 0))];
+
     let result = solve_mapf(&map, 5, 5, &agents);
     assert!(result.is_some(), "Should find paths for swapping agents");
     let paths = result.unwrap();
-    
+
     // Verify paths are valid
     for (i, path) in paths.iter().enumerate() {
         assert!(path.is_valid_cardinal(), "Agent {} path must be valid", i);
     }
-    
+
     // Verify no edge collisions (no swapping at same timestep)
     verify_no_collisions(&paths);
 }
@@ -335,22 +347,25 @@ fn multiagent_four_agents_center_cross() {
     // All paths intersect at (4,4) in a 9x9 grid
     let map = vec![1u8; 81]; // 9x9 grid
     let agents = vec![
-        ((0, 4), (8, 4)),  // left to right through center
-        ((8, 4), (0, 4)),  // right to left through center
-        ((4, 0), (4, 8)),  // top to bottom through center
-        ((4, 8), (4, 0)),  // bottom to top through center
+        ((0, 4), (8, 4)), // left to right through center
+        ((8, 4), (0, 4)), // right to left through center
+        ((4, 0), (4, 8)), // top to bottom through center
+        ((4, 8), (4, 0)), // bottom to top through center
     ];
-    
+
     let result = solve_mapf(&map, 9, 9, &agents);
-    assert!(result.is_some(), "Should find paths for four agents crossing at center");
+    assert!(
+        result.is_some(),
+        "Should find paths for four agents crossing at center"
+    );
     let paths = result.unwrap();
     assert_eq!(paths.len(), 4);
-    
+
     // All paths must be valid
     for (i, path) in paths.iter().enumerate() {
         assert!(path.is_valid_cardinal(), "Agent {} path must be valid", i);
     }
-    
+
     // Verify no collisions
     verify_no_collisions(&paths);
 }
@@ -360,32 +375,33 @@ fn multiagent_three_agents() {
     // Three agents moving to different corners (non-overlapping goals)
     let map = open_10x10();
     let agents = vec![
-        ((0, 0), (9, 0)),  // top-left to top-right
-        ((0, 9), (9, 9)),  // bottom-left to bottom-right
-        ((5, 0), (5, 9)),  // top-middle to bottom-middle
+        ((0, 0), (9, 0)), // top-left to top-right
+        ((0, 9), (9, 9)), // bottom-left to bottom-right
+        ((5, 0), (5, 9)), // top-middle to bottom-middle
     ];
-    
+
     let result = solve_mapf(&map, 10, 10, &agents);
     assert!(result.is_some(), "Should find paths for three agents");
     let paths = result.unwrap();
     assert_eq!(paths.len(), 3);
-    
+
     verify_no_collisions(&paths);
 }
 
 /// Helper function to verify no collisions between paths
 fn verify_no_collisions(paths: &[Path]) {
     let max_len = paths.iter().map(|p| p.steps.len()).max().unwrap_or(0);
-    
+
     for t in 0..max_len {
         // Get positions of all agents at timestep t (or their final position)
-        let positions: Vec<_> = paths.iter().map(|p| {
-            p.steps.get(t).or(p.steps.last()).unwrap()
-        }).collect();
-        
+        let positions: Vec<_> = paths
+            .iter()
+            .map(|p| p.steps.get(t).or(p.steps.last()).unwrap())
+            .collect();
+
         // Check for vertex collisions
         for i in 0..positions.len() {
-            for j in (i+1)..positions.len() {
+            for j in (i + 1)..positions.len() {
                 assert_ne!(
                     positions[i], positions[j],
                     "Vertex collision between agents {} and {} at timestep {}: both at ({}, {})",
@@ -393,15 +409,16 @@ fn verify_no_collisions(paths: &[Path]) {
                 );
             }
         }
-        
+
         // Check for edge collisions (agents swapping positions)
         if t > 0 {
-            let prev_positions: Vec<_> = paths.iter().map(|p| {
-                p.steps.get(t - 1).or(p.steps.last()).unwrap()
-            }).collect();
-            
+            let prev_positions: Vec<_> = paths
+                .iter()
+                .map(|p| p.steps.get(t - 1).or(p.steps.last()).unwrap())
+                .collect();
+
             for i in 0..positions.len() {
-                for j in (i+1)..positions.len() {
+                for j in (i + 1)..positions.len() {
                     // Edge collision: agent i was where j is now, and j was where i is now
                     if prev_positions[i] == positions[j] && prev_positions[j] == positions[i] {
                         panic!(

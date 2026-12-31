@@ -9,10 +9,7 @@ use axum::{
     Router,
 };
 use std::net::SocketAddr;
-use tower_http::{
-    cors::CorsLayer,
-    trace::TraceLayer,
-};
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod api;
@@ -90,7 +87,7 @@ async fn run(args: &[&str]) -> anyhow::Result<()> {
 
     // Connect to database
     let db = Database::connect(&config.database_url).await?;
-    
+
     // Run migrations
     db.migrate().await?;
 
@@ -118,7 +115,10 @@ async fn run(args: &[&str]) -> anyhow::Result<()> {
         ["review"] => {
             for s in db.list_flagged().await? {
                 let note = s.review_note.unwrap_or_default();
-                println!("{}  {} by {} ({}): {note}", s.id, s.solver_name, s.username, s.suite);
+                println!(
+                    "{}  {} by {} ({}): {note}",
+                    s.id, s.solver_name, s.username, s.suite
+                );
             }
             Ok(())
         }
@@ -164,10 +164,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
             "/api/verify",
             post(api::solver::verify).layer(upload_limit.clone()),
         )
-        .route(
-            "/api/submit",
-            post(api::solver::submit).layer(upload_limit),
-        )
+        .route("/api/submit", post(api::solver::submit).layer(upload_limit))
         .route("/api/jobs/:id", get(api::jobs::get))
         .route("/api/submissions/:id", get(api::submissions::get))
         .route("/api/versions", get(api::leaderboard::versions))
@@ -182,7 +179,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     // Start server
     let addr = SocketAddr::from(([0, 0, 0, 0], config.server_port));
     tracing::info!("Starting server on {}", addr);
-    
+
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
 

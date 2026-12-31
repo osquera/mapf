@@ -55,9 +55,15 @@ impl Drop for Arena {
 impl Arena {
     async fn start(workers: usize, extra: &[(&'static str, &str)]) -> Self {
         let admin_url = std::env::var("E2E_DATABASE_URL").expect("E2E_DATABASE_URL is not set");
-        let admin = eventually("the database", || async { PgPool::connect(&admin_url).await.ok() }).await;
+        let admin = eventually("the database", || async {
+            PgPool::connect(&admin_url).await.ok()
+        })
+        .await;
         let db_name = format!("e2e_{}", Uuid::new_v4().simple());
-        sqlx::query(&format!("CREATE DATABASE {db_name}")).execute(&admin).await.unwrap();
+        sqlx::query(&format!("CREATE DATABASE {db_name}"))
+            .execute(&admin)
+            .await
+            .unwrap();
         let (server_url, _) = admin_url.rsplit_once('/').expect("URL without a database");
         let db_url = format!("{server_url}/{db_name}");
 
@@ -85,8 +91,15 @@ impl Arena {
             workers: Vec::new(),
         };
         arena.server = Some(arena.command("serve").spawn().unwrap());
-        eventually("the server", || async { arena.client.get(format!("{}/health", arena.url)).send().await.ok() })
-            .await;
+        eventually("the server", || async {
+            arena
+                .client
+                .get(format!("{}/health", arena.url))
+                .send()
+                .await
+                .ok()
+        })
+        .await;
         arena.start_workers(workers);
         arena
     }
@@ -119,23 +132,40 @@ impl Arena {
         let (admin, name) = (self.admin.clone(), self.db_name.clone());
         self.db.close().await;
         drop(self);
-        sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)")).execute(&admin).await.unwrap();
+        sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
+            .execute(&admin)
+            .await
+            .unwrap();
     }
 
     async fn get(&self, path: &str) -> Value {
-        let response = self.client.get(format!("{}{path}", self.url)).send().await.unwrap();
+        let response = self
+            .client
+            .get(format!("{}{path}", self.url))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         response.json().await.unwrap()
     }
 
     async fn account(&self, key: &str) -> Value {
-        let request = self.client.get(format!("{}/api/account", self.url)).bearer_auth(key);
+        let request = self
+            .client
+            .get(format!("{}/api/account", self.url))
+            .bearer_auth(key);
         request.send().await.unwrap().json().await.unwrap()
     }
 
     async fn link(&self, key: &str, request: Value) -> Response {
         let url = format!("{}/api/account/links", self.url);
-        self.client.post(url).bearer_auth(key).json(&request).send().await.unwrap()
+        self.client
+            .post(url)
+            .bearer_auth(key)
+            .json(&request)
+            .send()
+            .await
+            .unwrap()
     }
 
     async fn count(&self, sql: &str) -> i64 {
@@ -146,7 +176,10 @@ impl Arena {
         let form = multipart::Form::new()
             .part("wasm", multipart::Part::bytes(wasm))
             .text("request", request.to_string());
-        let request = self.client.post(format!("{}{path}", self.url)).multipart(form);
+        let request = self
+            .client
+            .post(format!("{}{path}", self.url))
+            .multipart(form);
         request.bearer_auth(key).send().await.unwrap()
     }
 
@@ -212,13 +245,19 @@ impl Arena {
     /// Wait until a job is running for the nth time, then crash its worker and
     /// pretend that this was a while ago.
     async fn crash_worker(&mut self, attempt: i32) {
-        let sql = format!("SELECT COUNT(*) FROM jobs WHERE status = 'running' AND attempts = {attempt}");
-        eventually("a running job", || async { (self.count(&sql).await > 0).then_some(()) }).await;
+        let sql =
+            format!("SELECT COUNT(*) FROM jobs WHERE status = 'running' AND attempts = {attempt}");
+        eventually("a running job", || async {
+            (self.count(&sql).await > 0).then_some(())
+        })
+        .await;
         self.stop_workers();
-        sqlx::query("UPDATE jobs SET heartbeat_at = NOW() - INTERVAL '1 hour' WHERE status = 'running'")
-            .execute(&self.db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE jobs SET heartbeat_at = NOW() - INTERVAL '1 hour' WHERE status = 'running'",
+        )
+        .execute(&self.db)
+        .await
+        .unwrap();
     }
 
     /// Submissions whose solver is stored.
@@ -230,7 +269,10 @@ impl Arena {
 }
 
 /// Retry until there is a result.
-async fn eventually<T, F: std::future::Future<Output = Option<T>>>(what: &str, mut attempt: impl FnMut() -> F) -> T {
+async fn eventually<T, F: std::future::Future<Output = Option<T>>>(
+    what: &str,
+    mut attempt: impl FnMut() -> F,
+) -> T {
     let start = Instant::now();
     loop {
         if let Some(result) = attempt().await {
@@ -243,7 +285,10 @@ async fn eventually<T, F: std::future::Future<Output = Option<T>>>(what: &str, m
 
 fn users(leaderboard: &Value) -> Vec<&str> {
     let entries = leaderboard["entries"].as_array().unwrap();
-    entries.iter().map(|e| e["username"].as_str().unwrap()).collect()
+    entries
+        .iter()
+        .map(|e| e["username"].as_str().unwrap())
+        .collect()
 }
 
 #[tokio::test]
@@ -251,16 +296,26 @@ async fn ranks_submitted_solvers() {
     let mut arena = Arena::start(0, &[]).await;
     let request = json!({ "solver_name": "x", "suite": "empty" });
     // Small, because the server answers without reading the file
-    let response = arena.upload("/api/submit", "wrong", b"x".to_vec(), request).await;
+    let response = arena
+        .upload("/api/submit", "wrong", b"x".to_vec(), request)
+        .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    let (ann, bob, eve) = (arena.register("ann").await, arena.register("bob").await, arena.register("eve").await);
+    let (ann, bob, eve) = (
+        arena.register("ann").await,
+        arena.register("bob").await,
+        arena.register("eve").await,
+    );
     let request = json!({ "solver_name": "x", "suite": "nope" });
-    let response = arena.upload("/api/submit", &ann, solver("plan"), request).await;
+    let response = arena
+        .upload("/api/submit", &ann, solver("plan"), request)
+        .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     let request = json!({ "solver_name": "x", "suite": "empty", "method": "nope" });
-    let response = arena.upload("/api/submit", &ann, solver("plan"), request).await;
+    let response = arena
+        .upload("/api/submit", &ann, solver("plan"), request)
+        .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     let useless = arena.submit(&eve, "wait", "empty").await;
@@ -271,17 +326,25 @@ async fn ranks_submitted_solvers() {
     arena.submit(&ann, "naive", "empty").await;
     arena.submit(&ann, "wait", "empty").await;
     let request = json!({ "solver_name": "x", "suite": "empty" });
-    let response = arena.upload("/api/submit", &ann, solver("plan"), request).await;
+    let response = arena
+        .upload("/api/submit", &ann, solver("plan"), request)
+        .await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert!(users(&arena.get("/api/leaderboard?suite=empty").await).is_empty(), "not run yet");
+    assert!(
+        users(&arena.get("/api/leaderboard?suite=empty").await).is_empty(),
+        "not run yet"
+    );
 
     arena.start_workers(2);
     arena.all_finished().await;
     let board = arena.get("/api/leaderboard?suite=empty").await;
     assert_eq!(board["entries"][0]["submission_id"], json!(good));
     assert_eq!(board["entries"][0]["method"], "cbs");
-    let (good, naive, useless) =
-        (arena.finished(good).await, arena.finished(naive).await, arena.finished(useless).await);
+    let (good, naive, useless) = (
+        arena.finished(good).await,
+        arena.finished(naive).await,
+        arena.finished(useless).await,
+    );
     assert!(good["levels_solved"].as_u64() > naive["levels_solved"].as_u64());
     assert!(naive["levels_solved"].as_u64() > Some(0));
     assert_eq!(useless["levels_solved"], 0);
@@ -289,7 +352,11 @@ async fn ranks_submitted_solvers() {
     // The ranked score is the average over all levels
     let results = good["results"].as_array().unwrap();
     assert_eq!(results.len(), 28);
-    let average = results.iter().map(|r| r["score"].as_f64().unwrap()).sum::<f64>() / 28.0;
+    let average = results
+        .iter()
+        .map(|r| r["score"].as_f64().unwrap())
+        .sum::<f64>()
+        / 28.0;
     assert!((board["entries"][0]["score"].as_f64().unwrap() - average).abs() < 1e-4);
     // Being in one group's ranking doesn't put a solver in the overall one
     assert!(users(&arena.get("/api/leaderboard").await).is_empty());
@@ -320,14 +387,20 @@ async fn survives_bad_solvers() {
     let result = arena.verified(&arena.verify(solver("plan")).await).await;
     assert_eq!(result["valid"], true, "{result}");
     assert_eq!(result["stats"]["cost"], 8);
-    assert_eq!(arena.count("SELECT COUNT(*) FROM solver_submissions").await, 0);
+    assert_eq!(
+        arena.count("SELECT COUNT(*) FROM solver_submissions").await,
+        0
+    );
     arena.delete().await;
 }
 
 #[tokio::test]
 async fn recovers_from_crashed_workers() {
     // Long enough to be interrupted
-    let limits = [("SOLVER_INSTRUCTION_LIMIT", "10000000000000"), ("SOLVER_TIMEOUT_SECS", "20")];
+    let limits = [
+        ("SOLVER_INSTRUCTION_LIMIT", "10000000000000"),
+        ("SOLVER_TIMEOUT_SECS", "20"),
+    ];
     let mut arena = Arena::start(1, &limits).await;
 
     // Retried once, then the solver gets the blame
@@ -373,7 +446,10 @@ async fn releases_new_levels() {
     assert_eq!(arena.stored().await, stored);
 
     let old_board = arena.get("/api/leaderboard?suite=empty").await;
-    assert_eq!(arena.get("/api/versions").await, json!({ "versions": [1], "ranked": 1, "open": 1 }));
+    assert_eq!(
+        arena.get("/api/versions").await,
+        json!({ "versions": [1], "ranked": 1, "open": 1 })
+    );
 
     // New submissions use the new levels, but the old ones stay ranked for now
     arena.stop_workers();
@@ -396,17 +472,28 @@ async fn releases_new_levels() {
     assert_eq!(arena.get("/api/versions").await, after);
     let new_board = arena.get("/api/leaderboard?suite=empty").await;
     assert_eq!(new_board["version"], 2);
-    assert_eq!(new_board["entries"][0]["method"], "cbs", "kept when run again");
+    assert_eq!(
+        new_board["entries"][0]["method"], "cbs",
+        "kept when run again"
+    );
     assert_eq!(users(&new_board), ["ann", "eve", "u1", "u2"]);
     // The others are listed with their last rank
     let earlier: Vec<_> = new_board["earlier"].as_array().unwrap().iter().collect();
     let summary = |e: &&Value| json!([e["username"], e["version"], e["rank"], e["levels"]]);
     assert_eq!(
         earlier.iter().map(summary).collect::<Vec<_>>(),
-        [json!(["u3", 1, 4, 28]), json!(["u4", 1, 5, 28]), json!(["u5", 1, 6, 28])]
+        [
+            json!(["u3", 1, 4, 28]),
+            json!(["u4", 1, 5, 28]),
+            json!(["u5", 1, 6, 28])
+        ]
     );
-    assert_eq!(arena.get("/api/leaderboard?suite=empty&version=1").await, old_board);
-    let old_files = "SELECT COUNT(*) FROM solver_submissions WHERE version = 1 AND wasm IS NOT NULL";
+    assert_eq!(
+        arena.get("/api/leaderboard?suite=empty&version=1").await,
+        old_board
+    );
+    let old_files =
+        "SELECT COUNT(*) FROM solver_submissions WHERE version = 1 AND wasm IS NOT NULL";
     assert_eq!(arena.count(old_files).await, 0);
 
     // Doing it again changes nothing
@@ -419,9 +506,15 @@ async fn releases_new_levels() {
 async fn holds_suspicious_solvers_for_review() {
     let mut arena = Arena::start(0, &[]).await;
     let dir = arena.dir.path().join("secret");
-    let status = arena.command("generate-secret-maps").arg(&dir).status().unwrap();
+    let status = arena
+        .command("generate-secret-maps")
+        .arg(&dir)
+        .status()
+        .unwrap();
     assert!(status.success());
-    arena.settings.push(("SECRET_MAPS_DIR", dir.to_str().unwrap().to_string()));
+    arena
+        .settings
+        .push(("SECRET_MAPS_DIR", dir.to_str().unwrap().to_string()));
 
     // An honest solver passes
     let (ann, bob) = (arena.register("ann").await, arena.register("bob").await);
@@ -441,7 +534,10 @@ async fn holds_suspicious_solvers_for_review() {
     let status = arena.finished(held).await;
     assert_eq!(status["under_review"], true);
     assert_eq!(status["results"].as_array().unwrap().len(), 28);
-    assert!(!status.to_string().contains("secret"), "tells nothing about the secret maps");
+    assert!(
+        !status.to_string().contains("secret"),
+        "tells nothing about the secret maps"
+    );
 
     let level = "/api/leaderboard/level?map_name=empty-8-8.map&num_agents=10\
                  &scenario_id=scen-even/empty-8-8-even-1.scen";
@@ -453,7 +549,14 @@ async fn holds_suspicious_solvers_for_review() {
     // Until an admin approves it
     let review = String::from_utf8(arena.command("review").output().unwrap().stdout).unwrap();
     assert!(review.contains(&held.to_string()) && !review.contains(&honest.to_string()));
-    let approve = |id: Uuid| arena.command("approve").arg(id.to_string()).status().unwrap().success();
+    let approve = |id: Uuid| {
+        arena
+            .command("approve")
+            .arg(id.to_string())
+            .status()
+            .unwrap()
+            .success()
+    };
     assert!(approve(held));
     assert!(!approve(honest), "it wasn't held");
     for path in boards {
@@ -476,8 +579,12 @@ async fn fake_provider() -> String {
         assert_eq!(form["client_secret"], "secret");
         assert_eq!(form["redirect_uri"], "https://mapf.test/account");
         match form["code"].as_str() {
-            "octocat" if form["code_verifier"] == "verifier" => Ok(Json(json!({ "access_token": "token" }))),
-            "researcher" => Ok(Json(json!({ "access_token": "x", "orcid": "0000-0001", "name": null }))),
+            "octocat" if form["code_verifier"] == "verifier" => {
+                Ok(Json(json!({ "access_token": "token" })))
+            }
+            "researcher" => Ok(Json(
+                json!({ "access_token": "x", "orcid": "0000-0001", "name": null }),
+            )),
             // GitHub's errors
             "expired" => Ok(Json(json!({ "error": "bad_verification_code" }))),
             _ => Err(StatusCode::BAD_REQUEST),
@@ -521,22 +628,40 @@ async fn links_accounts() {
     let orcid = json!({ "provider": "orcid", "code": "researcher" });
 
     // Only with a valid key and code
-    assert_eq!(arena.link("wrong", github.clone()).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        arena.link("wrong", github.clone()).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
     for code in ["expired", "wrong"] {
         let request = json!({ "provider": "github", "code": code, "code_verifier": "verifier" });
-        assert_eq!(arena.link(&ann, request).await.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            arena.link(&ann, request).await.status(),
+            StatusCode::BAD_REQUEST
+        );
     }
     let request = json!({ "provider": "nope", "code": "octocat" });
-    assert_eq!(arena.link(&ann, request).await.status(), StatusCode::NOT_FOUND);
-    assert_eq!(arena.account(&ann).await, json!({ "username": "ann", "linked": [] }));
+    assert_eq!(
+        arena.link(&ann, request).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        arena.account(&ann).await,
+        json!({ "username": "ann", "linked": [] })
+    );
 
     // Twice, because people may repeat it after changing their name
     for request in [&github, &orcid, &github] {
-        assert_eq!(arena.link(&ann, request.clone()).await.status(), StatusCode::OK);
+        assert_eq!(
+            arena.link(&ann, request.clone()).await.status(),
+            StatusCode::OK
+        );
     }
     let github_link = json!({ "provider": "github", "handle": "octocat" });
     let orcid_link = json!({ "provider": "orcid", "handle": "0000-0001" });
-    assert_eq!(arena.account(&ann).await["linked"], json!([github_link, orcid_link]));
+    assert_eq!(
+        arena.account(&ann).await["linked"],
+        json!([github_link, orcid_link])
+    );
 
     // Everyone sees it
     arena.submit(&ann, "plan", "empty").await;
@@ -545,7 +670,10 @@ async fn links_accounts() {
                  &scenario_id=scen-even/empty-8-8-even-1.scen";
     for path in ["/api/leaderboard?suite=empty", level] {
         let entry = &arena.get(path).await["entries"][0];
-        assert_eq!((&entry["github"], &entry["orcid"]), (&json!("octocat"), &json!("0000-0001")));
+        assert_eq!(
+            (&entry["github"], &entry["orcid"]),
+            (&json!("octocat"), &json!("0000-0001"))
+        );
     }
 
     // An account belongs to whoever linked it last, since they own it
@@ -554,7 +682,13 @@ async fn links_accounts() {
     assert_eq!(arena.account(&ann).await["linked"], json!([orcid_link]));
 
     let url = format!("{}/api/account/links/orcid", arena.url);
-    let response = arena.client.delete(url).bearer_auth(&ann).send().await.unwrap();
+    let response = arena
+        .client
+        .delete(url)
+        .bearer_auth(&ann)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert_eq!(arena.account(&ann).await["linked"], json!([]));
     arena.delete().await;

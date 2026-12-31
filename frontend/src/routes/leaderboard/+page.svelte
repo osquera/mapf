@@ -72,12 +72,7 @@
 		error = null;
 		try {
 			if (ladder) {
-				const entries = await backendClient.getLevelLeaderboard(
-					version,
-					ladder,
-					numAgents,
-					sort
-				);
+				const entries = await backendClient.getLevelLeaderboard(version, ladder, numAgents, sort);
 				if (request === latestRequest) levelEntries = entries;
 			} else {
 				const result = await backendClient.getLeaderboard(version, suiteName, sort);
@@ -221,7 +216,8 @@
 					<th>Instructions</th>
 				{:else}
 					<th>Solved</th>
-					<th title="Solved with a cost that is proven to be the lowest possible">Proven optimal</th>
+					<th title="Solved with a cost that is proven to be the lowest possible">Proven optimal</th
+					>
 					<th>Cost score</th>
 					<th>Speed score</th>
 				{/if}

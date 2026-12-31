@@ -74,11 +74,7 @@ export function validatePathCardinal(path: Path, agentIndex: number): Validation
 /**
  * Validate that a path stays within map bounds and on passable cells.
  */
-export function validatePathOnMap(
-	path: Path,
-	agentIndex: number,
-	map: GridMap
-): ValidationError[] {
+export function validatePathOnMap(path: Path, agentIndex: number, map: GridMap): ValidationError[] {
 	const errors: ValidationError[] = [];
 
 	for (let t = 0; t < path.steps.length; t++) {
@@ -164,10 +160,14 @@ export function validateNoEdgeCollisions(paths: Path[]): ValidationError[] {
 				if (pathI.steps.length === 0 || pathJ.steps.length === 0) continue;
 
 				// Get positions at t and t+1 for both agents
-				const posI_t = t < pathI.steps.length ? pathI.steps[t] : pathI.steps[pathI.steps.length - 1];
-				const posI_t1 = t + 1 < pathI.steps.length ? pathI.steps[t + 1] : pathI.steps[pathI.steps.length - 1];
-				const posJ_t = t < pathJ.steps.length ? pathJ.steps[t] : pathJ.steps[pathJ.steps.length - 1];
-				const posJ_t1 = t + 1 < pathJ.steps.length ? pathJ.steps[t + 1] : pathJ.steps[pathJ.steps.length - 1];
+				const posI_t =
+					t < pathI.steps.length ? pathI.steps[t] : pathI.steps[pathI.steps.length - 1];
+				const posI_t1 =
+					t + 1 < pathI.steps.length ? pathI.steps[t + 1] : pathI.steps[pathI.steps.length - 1];
+				const posJ_t =
+					t < pathJ.steps.length ? pathJ.steps[t] : pathJ.steps[pathJ.steps.length - 1];
+				const posJ_t1 =
+					t + 1 < pathJ.steps.length ? pathJ.steps[t + 1] : pathJ.steps[pathJ.steps.length - 1];
 
 				// Check if they swap (edge collision)
 				if (

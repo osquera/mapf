@@ -121,8 +121,14 @@ mod tests {
         assert_eq!((problem.map.width, problem.map.height), (8, 8));
         assert_eq!(problem.map.tiles, vec![1; 64]);
         let xy = |c: &Coordinate| (c.x, c.y);
-        assert_eq!(problem.starts.iter().map(xy).collect::<Vec<_>>(), [(0, 0), (5, 3)]);
-        assert_eq!(problem.goals.iter().map(xy).collect::<Vec<_>>(), [(1, 0), (5, 6)]);
+        assert_eq!(
+            problem.starts.iter().map(xy).collect::<Vec<_>>(),
+            [(0, 0), (5, 3)]
+        );
+        assert_eq!(
+            problem.goals.iter().map(xy).collect::<Vec<_>>(),
+            [(1, 0), (5, 6)]
+        );
     }
 
     #[tokio::test]
@@ -136,7 +142,10 @@ mod tests {
             (MAP, "empty-8-8-even-1.scen"),
         ] {
             let result = load_repo(map, scenario, 1).await;
-            assert!(matches!(result, Err(AppError::NotFound(_))), "{map} {scenario}");
+            assert!(
+                matches!(result, Err(AppError::NotFound(_))),
+                "{map} {scenario}"
+            );
         }
     }
 

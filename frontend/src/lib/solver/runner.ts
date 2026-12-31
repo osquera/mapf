@@ -14,20 +14,20 @@ export interface SolverRunnerConfig {
 export type WorkerMessageType = 'init' | 'solve' | 'info';
 
 export interface WorkerRequest {
-    id: number;
-    type: WorkerMessageType;
-    payload?: {
-        mode?: 'bindgen' | 'component';
-        wasmUrl?: string;
-        jsUrl?: string;
-        mapData?: Uint8Array;
-        width?: number;
-        height?: number;
-        starts?: Uint32Array;
-        goals?: Uint32Array;
-        algorithm?: string;
-        heuristic?: string;
-    };
+	id: number;
+	type: WorkerMessageType;
+	payload?: {
+		mode?: 'bindgen' | 'component';
+		wasmUrl?: string;
+		jsUrl?: string;
+		mapData?: Uint8Array;
+		width?: number;
+		height?: number;
+		starts?: Uint32Array;
+		goals?: Uint32Array;
+		algorithm?: string;
+		heuristic?: string;
+	};
 }
 
 export interface WorkerResponse {
@@ -109,8 +109,8 @@ export class SolverRunner {
 	async initComponent(wasmBuffer: ArrayBuffer): Promise<string> {
 		throw new Error(
 			'Custom WASM solvers cannot run in the browser on Cloudflare Pages. ' +
-			'Please use the backend verification API to test your solver. ' +
-			'The backend provides deterministic instruction counting and full WASM Component Model support.'
+				'Please use the backend verification API to test your solver. ' +
+				'The backend provides deterministic instruction counting and full WASM Component Model support.'
 		);
 	}
 
@@ -122,8 +122,8 @@ export class SolverRunner {
 	 * - Paths stay on passable cells
 	 */
 	async solve(
-		map: GridMap, 
-		starts: Coordinate[], 
+		map: GridMap,
+		starts: Coordinate[],
 		goals: Coordinate[],
 		options: { algorithm?: string; heuristic?: string } = {}
 	): Promise<SolverResult> {
@@ -171,9 +171,10 @@ export class SolverRunner {
 			if (!validation.valid) {
 				// Solution violates MAPF rules
 				const firstError = validation.errors[0];
-				const errorSummary = validation.errors.length > 1
-					? `${firstError.details} (and ${validation.errors.length - 1} more issues)`
-					: firstError.details;
+				const errorSummary =
+					validation.errors.length > 1
+						? `${firstError.details} (and ${validation.errors.length - 1} more issues)`
+						: firstError.details;
 				return {
 					status: 'error',
 					error: `Invalid solution: ${errorSummary}`,

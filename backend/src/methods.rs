@@ -29,7 +29,12 @@ const fn method(
     Method {
         id,
         name,
-        paper: Paper { title, authors, year, url },
+        paper: Paper {
+            title,
+            authors,
+            year,
+            url,
+        },
     }
 }
 
@@ -145,7 +150,11 @@ mod tests {
 
     #[test]
     fn methods_are_distinct() {
-        for key in [|m: &Method| m.id, |m: &Method| m.name, |m: &Method| m.paper.url] {
+        for key in [
+            |m: &Method| m.id,
+            |m: &Method| m.name,
+            |m: &Method| m.paper.url,
+        ] {
             let keys: HashSet<_> = METHODS.iter().map(key).collect();
             assert_eq!(keys.len(), METHODS.len());
         }

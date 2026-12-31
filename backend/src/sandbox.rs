@@ -16,7 +16,8 @@ pub fn lock_down() -> anyhow::Result<()> {
 
     let install = |rules, otherwise, matched| -> anyhow::Result<()> {
         let arch = std::env::consts::ARCH.try_into()?;
-        let program: BpfProgram = SeccompFilter::new(rules, otherwise, matched, arch)?.try_into()?;
+        let program: BpfProgram =
+            SeccompFilter::new(rules, otherwise, matched, arch)?.try_into()?;
         Ok(apply_filter_all_threads(&program)?)
     };
 
@@ -105,7 +106,10 @@ pub fn check() -> anyhow::Result<()> {
             ("open a file", std::fs::File::open("/proc/self/exe").is_ok()),
             ("list a directory", std::fs::read_dir("/").is_ok()),
             // The runner may not have any other kind of socket to begin with
-            ("open a socket", std::os::unix::net::UnixDatagram::unbound().is_ok()),
+            (
+                "open a socket",
+                std::os::unix::net::UnixDatagram::unbound().is_ok(),
+            ),
             ("start a process", forked),
             ("send a signal", signalled),
         ]
@@ -120,13 +124,22 @@ pub fn check() -> anyhow::Result<()> {
     });
     lock_down()?;
     for ((action, worked), (_, still_works)) in before.into_iter().zip(attempts()) {
-        anyhow::ensure!(worked, "Can't check the sandbox: failed to {action} before it");
-        anyhow::ensure!(!still_works, "The sandbox doesn't work: could still {action}");
+        anyhow::ensure!(
+            worked,
+            "Can't check the sandbox: failed to {action} before it"
+        );
+        anyhow::ensure!(
+            !still_works,
+            "The sandbox doesn't work: could still {action}"
+        );
     }
     // Threads are needed, and must be locked down too
     drop(locked);
     for thread in [older_thread, std::thread::spawn(can_open)] {
-        anyhow::ensure!(!thread.join().unwrap_or(true), "A thread is not locked down");
+        anyhow::ensure!(
+            !thread.join().unwrap_or(true),
+            "A thread is not locked down"
+        );
     }
     Ok(())
 }

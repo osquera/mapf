@@ -113,8 +113,7 @@ pub fn judge(limits: &Limits, public: &[Sample], secret: &[Sample]) -> Option<Ve
     if public.is_empty() || secret.is_empty() {
         return None;
     }
-    let mean_quality =
-        |s: &[Sample]| s.iter().map(Sample::quality).sum::<f64>() / s.len() as f64;
+    let mean_quality = |s: &[Sample]| s.iter().map(Sample::quality).sum::<f64>() / s.len() as f64;
     let (public_quality, secret_quality) = (mean_quality(public), mean_quality(secret));
 
     let mut public_instructions: HashMap<(&str, i32), Vec<f64>> = HashMap::new();
@@ -145,7 +144,11 @@ pub fn judge(limits: &Limits, public: &[Sample], secret: &[Sample]) -> Option<Ve
         write!(note, "; secret maps took {ratio:.1}x the instructions").unwrap();
     }
     // Chance differences between twins even out over many maps, so allow less then
-    let twins = secret.iter().map(|s| &s.twin_map).collect::<HashSet<_>>().len();
+    let twins = secret
+        .iter()
+        .map(|s| &s.twin_map)
+        .collect::<HashSet<_>>()
+        .len();
     let max_quality_gap =
         limits.max_quality_gap * (TWINS_PER_GROUP as f64 / twins as f64).min(1.0).sqrt();
     Some(Verdict {
@@ -305,7 +308,10 @@ fn largest_area(map: &GridMap) -> Vec<usize> {
 }
 
 fn format_map(map: &GridMap) -> String {
-    let mut out = format!("type octile\nheight {}\nwidth {}\nmap\n", map.height, map.width);
+    let mut out = format!(
+        "type octile\nheight {}\nwidth {}\nmap\n",
+        map.height, map.width
+    );
     for row in map.tiles.chunks(map.width as usize) {
         out.extend(row.iter().map(|&t| if t == 1 { '.' } else { '@' }));
         out.push('\n');
@@ -366,11 +372,13 @@ mod tests {
             max_quality_gap: 0.3,
             max_instruction_ratio: 5.0,
         };
-        let flagged = |public: &[Sample], secret: &[Sample]| {
-            judge(&limits, public, secret).unwrap().flagged
-        };
+        let flagged =
+            |public: &[Sample], secret: &[Sample]| judge(&limits, public, secret).unwrap().flagged;
         let honest = samples(7, 110, 1000);
-        assert!(!flagged(&honest, &samples(6, 120, 2000)), "normal variation");
+        assert!(
+            !flagged(&honest, &samples(6, 120, 2000)),
+            "normal variation"
+        );
         assert!(!flagged(&samples(1, 110, 1000), &samples(0, 0, 0)), "weak");
         assert!(flagged(&honest, &samples(0, 0, 0)), "solves only public");
         assert!(flagged(&honest, &samples(7, 200, 1000)), "worse solutions");
@@ -381,7 +389,10 @@ mod tests {
         let on_maps = |maps: usize, solved: usize| -> Vec<Sample> {
             let map = |i| {
                 let samples = samples(solved, 100, 1000).into_iter();
-                samples.map(move |s| Sample { twin_map: format!("{i}.map"), ..s })
+                samples.map(move |s| Sample {
+                    twin_map: format!("{i}.map"),
+                    ..s
+                })
             };
             (0..maps).flat_map(map).collect()
         };
@@ -398,7 +409,10 @@ mod tests {
         assert!(generate(public_dir, dir.path()).is_err(), "keeps old maps");
 
         let manifest = Manifest::load(dir.path()).unwrap();
-        for suite in suites::list(suites::LATEST).iter().filter(|s| s.name != suites::ALL) {
+        for suite in suites::list(suites::LATEST)
+            .iter()
+            .filter(|s| s.name != suites::ALL)
+        {
             let twins = manifest.twins_of(&suite.map_names());
             assert_eq!(twins.len(), TWINS_PER_GROUP, "{}", suite.name);
         }
@@ -409,19 +423,30 @@ mod tests {
             // All agents are in the same area, so a few are enough
             secret.starts.truncate(10);
             secret.goals.truncate(10);
-            assert!(crate::scoring::lower_bound(&secret).is_some(), "{}: unreachable goal", m.twin_map);
+            assert!(
+                crate::scoring::lower_bound(&secret).is_some(),
+                "{}: unreachable goal",
+                m.twin_map
+            );
 
             let twin_scenario = m.twin_map.replace(".map", "-even-1.scen");
-            let public = load(public_dir, &m.twin_map, &format!("scen-even/{twin_scenario}"))
-                .await
-                .unwrap();
+            let public = load(
+                public_dir,
+                &m.twin_map,
+                &format!("scen-even/{twin_scenario}"),
+            )
+            .await
+            .unwrap();
             assert_ne!(secret.map.tiles, public.map.tiles, "{}", m.twin_map);
         }
     }
 
     #[test]
     fn every_public_map_can_be_altered() {
-        for map_name in suites::find(suites::LATEST, suites::ALL).unwrap().map_names() {
+        for map_name in suites::find(suites::LATEST, suites::ALL)
+            .unwrap()
+            .map_names()
+        {
             let content = std::fs::read_to_string(Path::new(PUBLIC_DIR).join(&map_name)).unwrap();
             let map = mapf_core::GridMap::parse(&content).unwrap();
             // The largest maps take too long in a debug build

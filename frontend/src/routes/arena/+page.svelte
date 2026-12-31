@@ -122,11 +122,11 @@ map
 	onMount(async () => {
 		loadSampleMap();
 		initSolver();
-		
+
 		// Check backend availability
 		backendAvailable = await backendClient.healthCheck();
 		console.log('Backend available:', backendAvailable);
-		
+
 		try {
 			const res = await fetch('/maps/index.json');
 			if (res.ok) {
@@ -147,7 +147,7 @@ map
 			agents = [];
 			paths = [];
 			error = null;
-			
+
 			// Update available scenarios
 			if (mapIndex && mapIndex.scenarios[selectedMapName]) {
 				availableScenarios = mapIndex.scenarios[selectedMapName];
@@ -217,23 +217,23 @@ map
 			console.log('Reading file...');
 			const buffer = await file.arrayBuffer();
 			console.log(`Buffer read: ${buffer.byteLength} bytes`);
-			
+
 			// Save WASM bytes for backend verification
 			currentWasmBytes = new Uint8Array(buffer);
-			
+
 			// Custom WASM can only run on backend (Cloudflare doesn't support JCO)
 			if (!backendAvailable) {
 				throw new Error(
 					'Backend server is not available. Custom WASM solvers require backend verification. ' +
-					'Please start the backend server or use the built-in solver.'
+						'Please start the backend server or use the built-in solver.'
 				);
 			}
-			
+
 			// Set custom mode without browser initialization
 			solverMode = 'custom';
 			solverName = file.name.replace('.wasm', '');
 			solverReady = true;
-			
+
 			console.log(`Custom solver "${solverName}" ready for backend verification`);
 		} catch (e) {
 			console.error('Upload failed:', e);
@@ -260,10 +260,10 @@ map
 				if (!backendAvailable) {
 					throw new Error('Backend server required for custom WASM solvers');
 				}
-				
+
 				console.log('Running custom solver on backend only...');
 				await verifyOnBackend(starts, goals);
-				
+
 				// Display backend results as paths
 				if (backendResult?.valid && backendResult.solution?.paths) {
 					paths = backendResult.solution.paths;
@@ -279,7 +279,7 @@ map
 
 				if (result.status === 'success' && result.solution?.paths) {
 					paths = result.solution.paths;
-					
+
 					// If backend is available, also verify on server
 					if (backendAvailable && !verifyingOnBackend) {
 						verifyOnBackend(starts, goals);
@@ -299,7 +299,7 @@ map
 
 	async function verifyOnBackend(starts: Coordinate[], goals: Coordinate[]) {
 		if (!currentWasmBytes || !map) return;
-		
+
 		verifyingOnBackend = true;
 		backendResult = null;
 
@@ -315,7 +315,7 @@ map
 				starts,
 				goals
 			});
-			
+
 			backendResult = result;
 			console.log('Backend verification result:', result);
 		} catch (e) {
@@ -335,16 +335,10 @@ map
 
 <div class="controls">
 	<div class="mode-toggle">
-		<button 
-			class:active={sourceMode === 'select'} 
-			onclick={() => sourceMode = 'select'}
-		>
+		<button class:active={sourceMode === 'select'} onclick={() => (sourceMode = 'select')}>
 			Select Preset
 		</button>
-		<button 
-			class:active={sourceMode === 'upload'} 
-			onclick={() => sourceMode = 'upload'}
-		>
+		<button class:active={sourceMode === 'upload'} onclick={() => (sourceMode = 'upload')}>
 			Upload File
 		</button>
 	</div>
@@ -381,7 +375,11 @@ map
 		<div class="control-group">
 			<label>
 				Scenario:
-				<select bind:value={selectedScenarioName} onchange={handleScenarioSelect} disabled={!selectedMapName || availableScenarios.length === 0}>
+				<select
+					bind:value={selectedScenarioName}
+					onchange={handleScenarioSelect}
+					disabled={!selectedMapName || availableScenarios.length === 0}
+				>
 					<option value="">Select a scenario...</option>
 					{#each availableScenarios as s}
 						<option value={s}>{s.split('/').pop()}</option>
@@ -429,9 +427,12 @@ map
 <div class="solver-upload">
 	<h3>Solver Engine</h3>
 	<div class="mode-toggle">
-		<button 
-			class:active={solverMode === 'builtin'} 
-			onclick={() => { solverMode = 'builtin'; initSolver(); }}
+		<button
+			class:active={solverMode === 'builtin'}
+			onclick={() => {
+				solverMode = 'builtin';
+				initSolver();
+			}}
 		>
 			Built-in
 		</button>
@@ -471,8 +472,15 @@ map
 
 			{#if solverResult}
 				<h3>Browser Smoke Test</h3>
-				<p class:success={solverResult.status === 'success'} class:failure={solverResult.status !== 'success'}>
-					{solverResult.status === 'success' ? '✅ Solution found' : solverResult.status === 'timeout' ? '⏱️ Timeout' : '❌ No solution'}
+				<p
+					class:success={solverResult.status === 'success'}
+					class:failure={solverResult.status !== 'success'}
+				>
+					{solverResult.status === 'success'
+						? '✅ Solution found'
+						: solverResult.status === 'timeout'
+							? '⏱️ Timeout'
+							: '❌ No solution'}
 				</p>
 				{#if solverResult.stats}
 					<p>Time: {(solverResult.stats.timeUs / 1000).toFixed(2)} ms</p>
@@ -487,7 +495,7 @@ map
 					{/each}
 				{/if}
 			{/if}
-			
+
 			{#if backendAvailable && currentWasmBytes}
 				<h3>Backend Verification</h3>
 				{#if verifyingOnBackend}
@@ -497,7 +505,10 @@ map
 						{backendResult.valid ? '✅ Server verified' : '❌ Invalid solution'}
 					</p>
 					{#if backendResult.stats.instruction_count}
-						<p><strong>Instructions:</strong> {backendResult.stats.instruction_count.toLocaleString()}</p>
+						<p>
+							<strong>Instructions:</strong>
+							{backendResult.stats.instruction_count.toLocaleString()}
+						</p>
 					{/if}
 					<p>Server time: {backendResult.stats.execution_time_ms} ms</p>
 					{#if backendResult.stats.cost !== null}
@@ -563,7 +574,8 @@ map
 		font-size: 0.9rem;
 	}
 
-	input[type='file'], select {
+	input[type='file'],
+	select {
 		background: #2a2a4a;
 		border: 1px solid #3a3a5a;
 		border-radius: 4px;
@@ -672,7 +684,7 @@ map
 		margin-bottom: 1.5rem;
 		border: 1px solid #3a3a5a;
 	}
-	
+
 	.solver-upload h3 {
 		margin-top: 0;
 		font-size: 1rem;

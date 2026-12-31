@@ -16,8 +16,8 @@ interface WorkerRequest {
 		mapData?: Uint8Array;
 		width?: number;
 		height?: number;
-		starts?: Uint32Array;  // Flattened: [x1, y1, x2, y2, ...]
-		goals?: Uint32Array;   // Flattened: [x1, y1, x2, y2, ...]
+		starts?: Uint32Array; // Flattened: [x1, y1, x2, y2, ...]
+		goals?: Uint32Array; // Flattened: [x1, y1, x2, y2, ...]
 		algorithm?: string;
 		heuristic?: string;
 	};
@@ -96,7 +96,12 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 /**
  * Initialize the WASM module by fetching and instantiating it.
  */
-async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'bindgen' | 'component' = 'bindgen'): Promise<void> {
+async function handleInit(
+	id: number,
+	wasmUrl?: string,
+	jsUrl?: string,
+	mode: 'bindgen' | 'component' = 'bindgen'
+): Promise<void> {
 	try {
 		if (!jsUrl) {
 			throw new Error('jsUrl is required for initialization');
@@ -120,7 +125,7 @@ async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'b
 			// Check if we need explicit instantiation (instantiation: 'async')
 			if (typeof glue.instantiate === 'function') {
 				if (!wasmUrl) throw new Error('WASM URL is required for component instantiation');
-				
+
 				// Provide a loader for the core WASM module
 				// JCO calls this with the relative path of the core module
 				const getCoreModule = async (_path: string) => {
@@ -132,10 +137,10 @@ async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'b
 				// Instantiate the component
 				// instantiate(getCoreModule, imports, instantiateCore)
 				const instance = await glue.instantiate(getCoreModule);
-				
+
 				// JCO exports interfaces as named properties, e.g., 'mapf:solver/solver'
 				// We need to find the one containing our methods
-				
+
 				// Try to find the solver interface
 				if (instance.solve) {
 					wasmModule = instance as WasmModule;
@@ -146,12 +151,14 @@ async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'b
 						wasmModule = found as WasmModule;
 					} else {
 						console.error('Available keys:', Object.keys(instance));
-						throw new Error('Could not find solver interface (solve function) in component exports');
+						throw new Error(
+							'Could not find solver interface (solve function) in component exports'
+						);
 					}
 				}
 			} else {
 				// Direct ESM exports (instantiation: false/undefined)
-				
+
 				if (glue.solve) {
 					wasmModule = glue as WasmModule;
 				} else {
@@ -162,7 +169,9 @@ async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'b
 					} else {
 						// Fallback - might start causing errors in solve later if really missing
 						console.error('Available keys:', Object.keys(glue));
-						throw new Error('Could not find solver interface (solve function) in component exports');
+						throw new Error(
+							'Could not find solver interface (solve function) in component exports'
+						);
 					}
 				}
 			}
@@ -184,10 +193,7 @@ async function handleInit(id: number, wasmUrl?: string, jsUrl?: string, mode: 'b
  * Run the solver on a MAPF instance.
  * Uses MapfSolver class for efficient map reuse.
  */
-async function handleSolve(
-	id: number,
-	payload?: WorkerRequest['payload']
-): Promise<void> {
+async function handleSolve(id: number, payload?: WorkerRequest['payload']): Promise<void> {
 	if (!wasmModule) {
 		throw new Error('WASM module not initialized');
 	}
@@ -214,12 +220,12 @@ async function handleSolve(
 
 	if (solverMode === 'bindgen') {
 		if (!wasmModule.MapfSolver) throw new Error('MapfSolver class not found in WASM module');
-		
+
 		const SolverClass = wasmModule.MapfSolver;
-		
+
 		// Create a hash of the map to detect changes
 		const mapHash = `${width}x${height}:${mapData.length}`;
-		
+
 		// Reuse solver if same map, otherwise create new one
 		if (currentMapHash !== mapHash || !currentSolver) {
 			if (currentSolver) {
@@ -231,9 +237,9 @@ async function handleSolve(
 
 		// Call the WASM solver with pre-flattened Uint32Array coordinates
 		const solution = currentSolver!.solve(starts, goals);
-		
+
 		paths = parseFlattenedPaths(solution.paths);
-		
+
 		nodesExpanded = Number(solution.nodes_expanded);
 		solution.free();
 	} else {
@@ -248,7 +254,7 @@ async function handleSolve(
 
 		// JCO handles the Uint8Array -> list<u8> conversion automatically
 		const result = wasmModule.solve(mapData, width, height, startCoords, goalCoords);
-		
+
 		// JCO returns `result<list<path>, string>` as { tag, val }, or returns the
 		// paths directly and throws the error, depending on its settings
 		if (result && typeof result === 'object' && 'tag' in result) {
@@ -273,7 +279,7 @@ async function handleSolve(
 function unflattenCoords(flat: Uint32Array): Coordinate[] {
 	const result: Coordinate[] = [];
 	for (let i = 0; i < flat.length; i += 2) {
-		result.push({ x: flat[i], y: flat[i+1] });
+		result.push({ x: flat[i], y: flat[i + 1] });
 	}
 	return result;
 }
@@ -285,20 +291,20 @@ function unflattenCoords(flat: Uint32Array): Coordinate[] {
 function parseFlattenedPaths(data: Uint32Array): { steps: Coordinate[] }[] {
 	const paths: { steps: Coordinate[] }[] = [];
 	let i = 0;
-	
+
 	while (i < data.length) {
 		const pathLen = data[i++];
 		const steps: Coordinate[] = [];
-		
+
 		for (let j = 0; j < pathLen; j++) {
 			const x = data[i++];
 			const y = data[i++];
 			steps.push({ x, y });
 		}
-		
+
 		paths.push({ steps });
 	}
-	
+
 	return paths;
 }
 

@@ -206,7 +206,12 @@ async fn delete_unneeded_solvers(tx: &mut PgConnection) -> Result<(), sqlx::Erro
         // Flagged ones may still be approved, but don't push out others
         for flagged in [false, true] {
             let best = bind_suite(sqlx::query_as(&sql), version, &suite, flagged);
-            keep.extend(best.fetch_all(&mut *tx).await?.into_iter().map(|(id,): (Uuid,)| id));
+            keep.extend(
+                best.fetch_all(&mut *tx)
+                    .await?
+                    .into_iter()
+                    .map(|(id,): (Uuid,)| id),
+            );
         }
     }
     sqlx::query(
@@ -249,18 +254,12 @@ pub struct Versions {
 
 impl Database {
     // User operations
-    pub async fn create_user(
-        &self,
-        username: &str,
-        email: &str,
-    ) -> Result<User, sqlx::Error> {
-        sqlx::query_as::<_, User>(
-            "INSERT INTO users (username, email) VALUES ($1, $2) RETURNING *",
-        )
-        .bind(username)
-        .bind(email)
-        .fetch_one(&self.pool)
-        .await
+    pub async fn create_user(&self, username: &str, email: &str) -> Result<User, sqlx::Error> {
+        sqlx::query_as::<_, User>("INSERT INTO users (username, email) VALUES ($1, $2) RETURNING *")
+            .bind(username)
+            .bind(email)
+            .fetch_one(&self.pool)
+            .await
     }
 
     pub async fn get_user_by_username(&self, username: &str) -> Result<Option<User>, sqlx::Error> {

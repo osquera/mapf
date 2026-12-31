@@ -31,7 +31,7 @@ test.describe('Arena Page', () => {
 			consoleMessages.push(text);
 			console.log(text);
 		});
-		
+
 		// Also catch page errors
 		page.on('pageerror', (error) => {
 			console.log('Page error:', error.message);
@@ -41,15 +41,15 @@ test.describe('Arena Page', () => {
 
 		// Wait a bit for solver initialization
 		await page.waitForTimeout(5000);
-		
+
 		// Get the button text to see current state
 		const runButton = page.getByRole('button', { name: /Run Solver|Loading|Solving/ });
 		const buttonText = await runButton.textContent();
 		console.log('Button text:', buttonText);
-		
+
 		// Check for error text on page
 		const errorDiv = page.locator('.error');
-		const hasError = await errorDiv.count() > 0;
+		const hasError = (await errorDiv.count()) > 0;
 		if (hasError) {
 			const errorText = await errorDiv.textContent();
 			console.log('Error on page:', errorText);
@@ -85,10 +85,10 @@ test.describe('Arena Page', () => {
 
 		// Should show solution found (multi-agent with collision avoidance)
 		await expect(page.getByText(/Solution found/)).toBeVisible({ timeout: 5000 });
-		
+
 		// Should show timing info
 		await expect(page.getByText(/Time:/)).toBeVisible();
-		
+
 		// Should show paths info for both agents
 		await expect(page.getByText(/Paths: 2/)).toBeVisible();
 	});

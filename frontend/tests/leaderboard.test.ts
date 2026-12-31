@@ -99,7 +99,9 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await expect(cells).toContainText(['all-speed']);
 	await page.getByLabel('Maps').selectOption('maze');
 	await expect(cells).toContainText(['maze-speed']);
-	await expect(mapPapers).toHaveText(['Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks']);
+	await expect(mapPapers).toHaveText([
+		'Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks'
+	]);
 
 	await page.getByLabel('Level').selectOption({ label: 'maze-32-32-2-even-1' });
 	await expect(cells).toHaveText(['#1', 'level-2', 'bob', '–', '71.2', '12 ✓', '9', '5']);

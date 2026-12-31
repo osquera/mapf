@@ -100,7 +100,10 @@ mod tests {
     use super::*;
 
     fn at_least(cost: i64) -> Bound {
-        Bound { cost, reachable: false }
+        Bound {
+            cost,
+            reachable: false,
+        }
     }
 
     fn total(cost: i64, instructions: u64) -> f64 {
@@ -128,7 +131,16 @@ mod tests {
 
     #[test]
     fn missing_the_known_optimum_costs_the_bonus() {
-        let score = |cost, reachable| LevelScore::new(cost, 0, Bound { cost: 100, reachable });
+        let score = |cost, reachable| {
+            LevelScore::new(
+                cost,
+                0,
+                Bound {
+                    cost: 100,
+                    reachable,
+                },
+            )
+        };
         let (missed, unknown) = (score(125, true), score(125, false));
         assert_eq!((missed.optimal, missed.score.round()), (Some(false), 70.0));
         assert_eq!((unknown.optimal, unknown.score), (None, 87.5));
@@ -162,6 +174,10 @@ mod tests {
             goals: vec![goal, at(0, 1)],
         };
         assert_eq!(lower_bound(&problem(at(2, 0))), Some(4));
-        assert_eq!(lower_bound(&problem(at(1, 0))), None, "goal inside the wall");
+        assert_eq!(
+            lower_bound(&problem(at(1, 0))),
+            None,
+            "goal inside the wall"
+        );
     }
 }

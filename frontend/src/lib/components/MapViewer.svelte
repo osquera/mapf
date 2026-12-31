@@ -116,20 +116,20 @@
 				marker / 2
 			);
 			ctx.fill();
-            
-            // Start (only if no paths, otherwise the agent is drawn at currentStep)
-            if (paths.length === 0) {
-                ctx.fillStyle = COLORS.start;
-                ctx.beginPath();
-                ctx.arc(
-                    agent.start.x * cell + cell / 2,
-                    agent.start.y * cell + cell / 2,
-                    marker / 3,
-                    0,
-                    Math.PI * 2
-                );
-                ctx.fill();
-            }
+
+			// Start (only if no paths, otherwise the agent is drawn at currentStep)
+			if (paths.length === 0) {
+				ctx.fillStyle = COLORS.start;
+				ctx.beginPath();
+				ctx.arc(
+					agent.start.x * cell + cell / 2,
+					agent.start.y * cell + cell / 2,
+					marker / 3,
+					0,
+					Math.PI * 2
+				);
+				ctx.fill();
+			}
 		});
 
 		// Draw paths (faint lines)
@@ -139,15 +139,9 @@
 			ctx.lineWidth = 2;
 			ctx.globalAlpha = 0.3; // Faint
 			ctx.beginPath();
-			ctx.moveTo(
-				path.steps[0].x * cell + cell / 2,
-				path.steps[0].y * cell + cell / 2
-			);
+			ctx.moveTo(path.steps[0].x * cell + cell / 2, path.steps[0].y * cell + cell / 2);
 			for (let j = 1; j < path.steps.length; j++) {
-				ctx.lineTo(
-					path.steps[j].x * cell + cell / 2,
-					path.steps[j].y * cell + cell / 2
-				);
+				ctx.lineTo(path.steps[j].x * cell + cell / 2, path.steps[j].y * cell + cell / 2);
 			}
 			ctx.stroke();
 			ctx.globalAlpha = 1.0;
@@ -171,26 +165,20 @@
 
 				ctx.fillStyle = color;
 				ctx.beginPath();
-				ctx.arc(
-					x * cell + cell / 2,
-					y * cell + cell / 2,
-					marker / 2.5,
-					0,
-					Math.PI * 2
-				);
+				ctx.arc(x * cell + cell / 2, y * cell + cell / 2, marker / 2.5, 0, Math.PI * 2);
 				ctx.fill();
 
 				// Border
 				ctx.strokeStyle = '#fff';
 				ctx.lineWidth = 1;
 				ctx.stroke();
-                
-                // Agent ID
-                ctx.fillStyle = '#000';
-                ctx.font = `${marker / 2}px sans-serif`;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText((i+1).toString(), x * cell + cell / 2, y * cell + cell / 2);
+
+				// Agent ID
+				ctx.fillStyle = '#000';
+				ctx.font = `${marker / 2}px sans-serif`;
+				ctx.textAlign = 'center';
+				ctx.textBaseline = 'middle';
+				ctx.fillText((i + 1).toString(), x * cell + cell / 2, y * cell + cell / 2);
 			});
 		}
 	}
@@ -199,12 +187,12 @@
 	$effect(() => {
 		background = drawTiles();
 	});
-    
-    onDestroy(() => {
-        if (typeof window !== 'undefined') {
-            cancelAnimationFrame(animationFrame);
-        }
-    });
+
+	onDestroy(() => {
+		if (typeof window !== 'undefined') {
+			cancelAnimationFrame(animationFrame);
+		}
+	});
 
 	$effect(() => {
 		// Redraw when props or state change
@@ -215,47 +203,47 @@
 		currentStep;
 		draw();
 	});
-    
-    // Reset currentStep when paths change significantly (e.g. new solution)
-    $effect(() => {
-        if (paths) {
-            // If paths change, we might want to reset, but only if it's a new solve.
-            // For now, let's just clamp currentStep.
-            if (currentStep > maxSteps) currentStep = 0;
-        }
-    });
+
+	// Reset currentStep when paths change significantly (e.g. new solution)
+	$effect(() => {
+		if (paths) {
+			// If paths change, we might want to reset, but only if it's a new solve.
+			// For now, let's just clamp currentStep.
+			if (currentStep > maxSteps) currentStep = 0;
+		}
+	});
 </script>
 
 <div class="map-viewer-container">
 	<div class="canvas-wrapper">
 		<canvas bind:this={canvas} width={width * cell} height={height * cell}></canvas>
 	</div>
-    
-    {#if paths.length > 0}
-        <div class="controls">
-            <button class="play-btn" onclick={togglePlay}>
-                {isPlaying ? '⏸️' : '▶️'}
-            </button>
-            
-            <input 
-                type="range" 
-                min="0" 
-                max={maxSteps} 
-                step="0.01" 
-                value={currentStep} 
-                oninput={handleSliderChange}
-            />
-            
-            <span class="step-counter">
-                {Math.floor(currentStep)} / {maxSteps}
-            </span>
-            
-            <label class="speed-control">
-                Speed:
-                <input type="number" bind:value={speed} min="0.1" max="10" step="0.1" />
-            </label>
-        </div>
-    {/if}
+
+	{#if paths.length > 0}
+		<div class="controls">
+			<button class="play-btn" onclick={togglePlay}>
+				{isPlaying ? '⏸️' : '▶️'}
+			</button>
+
+			<input
+				type="range"
+				min="0"
+				max={maxSteps}
+				step="0.01"
+				value={currentStep}
+				oninput={handleSliderChange}
+			/>
+
+			<span class="step-counter">
+				{Math.floor(currentStep)} / {maxSteps}
+			</span>
+
+			<label class="speed-control">
+				Speed:
+				<input type="number" bind:value={speed} min="0.1" max="10" step="0.1" />
+			</label>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -270,53 +258,53 @@
 		border: 2px solid #3a3a5a;
 		border-radius: 4px;
 		overflow: hidden;
-        background: #1a1a2e;
+		background: #1a1a2e;
 	}
 
 	canvas {
 		display: block;
 	}
-    
-    .controls {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-        background: #2a2a4a;
-        padding: 0.5rem;
-        border-radius: 4px;
-        color: #eee;
-    }
-    
-    .play-btn {
-        background: none;
-        border: none;
-        cursor: pointer;
-        font-size: 1.2rem;
-        padding: 0;
-    }
-    
-    input[type="range"] {
-        flex: 1;
-    }
-    
-    .step-counter {
-        font-family: monospace;
-        min-width: 4ch;
-    }
-    
-    .speed-control {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: 0.8rem;
-    }
-    
-    .speed-control input {
-        width: 3rem;
-        background: #1a1a2e;
-        border: 1px solid #3a3a5a;
-        color: #eee;
-        padding: 0.2rem;
-        border-radius: 2px;
-    }
+
+	.controls {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		background: #2a2a4a;
+		padding: 0.5rem;
+		border-radius: 4px;
+		color: #eee;
+	}
+
+	.play-btn {
+		background: none;
+		border: none;
+		cursor: pointer;
+		font-size: 1.2rem;
+		padding: 0;
+	}
+
+	input[type='range'] {
+		flex: 1;
+	}
+
+	.step-counter {
+		font-family: monospace;
+		min-width: 4ch;
+	}
+
+	.speed-control {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.8rem;
+	}
+
+	.speed-control input {
+		width: 3rem;
+		background: #1a1a2e;
+		border: 1px solid #3a3a5a;
+		color: #eee;
+		padding: 0.2rem;
+		border-radius: 2px;
+	}
 </style>

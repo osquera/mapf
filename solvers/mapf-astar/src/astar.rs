@@ -12,8 +12,14 @@ pub fn solve_mapf_centralized_grid(
     agents: &[((u32, u32), (u32, u32))],
 ) -> Option<Vec<Path>> {
     let num_agents = agents.len();
-    let starts: Vec<Coordinate> = agents.iter().map(|&((sx, sy), _)| Coordinate { x: sx, y: sy }).collect();
-    let goals: Vec<Coordinate> = agents.iter().map(|&(_, (gx, gy))| Coordinate { x: gx, y: gy }).collect();
+    let starts: Vec<Coordinate> = agents
+        .iter()
+        .map(|&((sx, sy), _)| Coordinate { x: sx, y: sy })
+        .collect();
+    let goals: Vec<Coordinate> = agents
+        .iter()
+        .map(|&(_, (gx, gy))| Coordinate { x: gx, y: gy })
+        .collect();
 
     // Initial state
     let start_state = GlobalState {
@@ -35,9 +41,20 @@ pub fn solve_mapf_centralized_grid(
     // Main search loop
     while let Some(state) = open.pop() {
         // Check if all agents reached their goals
-        if state.positions.iter().zip(state.goals.iter()).all(|(p, g)| p == g) {
+        if state
+            .positions
+            .iter()
+            .zip(state.goals.iter())
+            .all(|(p, g)| p == g)
+        {
             // Return solution paths
-            return Some(state.paths.into_iter().map(|steps| Path { steps }).collect());
+            return Some(
+                state
+                    .paths
+                    .into_iter()
+                    .map(|steps| Path { steps })
+                    .collect(),
+            );
         }
 
         // Generate all possible moves for each agent (including wait)
@@ -71,7 +88,12 @@ pub fn solve_mapf_centralized_grid(
                 current.pop();
             }
         }
-        backtrack(&moves_per_agent, &mut Vec::with_capacity(num_agents), 0, &mut joint_moves);
+        backtrack(
+            &moves_per_agent,
+            &mut Vec::with_capacity(num_agents),
+            0,
+            &mut joint_moves,
+        );
 
         // For each joint move, check for conflicts and expand
         for next_positions in joint_moves {
@@ -83,15 +105,21 @@ pub fn solve_mapf_centralized_grid(
             // Edge conflict: agents swap positions
             let mut edge_conflict = false;
             for i in 0..num_agents {
-                for j in (i+1)..num_agents {
-                    if state.positions[i] == next_positions[j] && state.positions[j] == next_positions[i] {
+                for j in (i + 1)..num_agents {
+                    if state.positions[i] == next_positions[j]
+                        && state.positions[j] == next_positions[i]
+                    {
                         edge_conflict = true;
                         break;
                     }
                 }
-                if edge_conflict { break; }
+                if edge_conflict {
+                    break;
+                }
             }
-            if edge_conflict { continue; }
+            if edge_conflict {
+                continue;
+            }
 
             // Check if already visited
             let visit_key = (next_positions.clone(), state.timestep + 1);
@@ -150,7 +178,7 @@ impl Grid {
             height,
         }
     }
-    
+
     /// Check if a coordinate is passable.
     #[inline]
     pub fn is_passable(&self, x: u32, y: u32) -> bool {
@@ -160,13 +188,13 @@ impl Grid {
         let idx = (y * self.width + x) as usize;
         self.data.get(idx).copied() == Some(1)
     }
-    
+
     /// Check if a coordinate is within bounds.
     #[inline]
     pub fn in_bounds(&self, x: u32, y: u32) -> bool {
         x < self.width && y < self.height
     }
-    
+
     /// Get the raw data slice.
     pub fn data(&self) -> &[u8] {
         &self.data
@@ -189,7 +217,7 @@ impl Path {
             (self.steps.len() - 1) as u32
         }
     }
-    
+
     /// Validate that the path uses only cardinal moves or NoOp (no diagonals).
     /// NoOp is when an agent stays in the same position (wait action).
     pub fn is_valid_cardinal(&self) -> bool {
@@ -220,7 +248,9 @@ struct Node {
 impl Ord for Node {
     fn cmp(&self, other: &Self) -> Ordering {
         // Reverse for min-heap
-        other.f_cost.cmp(&self.f_cost)
+        other
+            .f_cost
+            .cmp(&self.f_cost)
             .then_with(|| other.g_cost.cmp(&self.g_cost))
     }
 }
@@ -248,12 +278,12 @@ fn neighbors_grid(coord: Coordinate, grid: &Grid) -> Vec<(Coordinate, u32)> {
 
     // Cardinal directions only: North, South, West, East (cost 1 each)
     let cardinals = [
-        (0, -1),  // North
-        (0, 1),   // South
-        (-1, 0),  // West
-        (1, 0),   // East
+        (0, -1), // North
+        (0, 1),  // South
+        (-1, 0), // West
+        (1, 0),  // East
     ];
-    
+
     for (dx, dy) in cardinals {
         let nx = x + dx;
         let ny = y + dy;
@@ -279,19 +309,25 @@ fn neighbors(coord: Coordinate, width: u32, height: u32, map: &[u8]) -> Vec<(Coo
     // Cardinal directions only: North, South, West, East (cost 1 each)
     // No diagonal movement allowed in standard MAPF
     let cardinals = [
-        (0, -1),  // North
-        (0, 1),   // South
-        (-1, 0),  // West
-        (1, 0),   // East
+        (0, -1), // North
+        (0, 1),  // South
+        (-1, 0), // West
+        (1, 0),  // East
     ];
-    
+
     for (dx, dy) in cardinals {
         let nx = x + dx;
         let ny = y + dy;
         if nx >= 0 && nx < w && ny >= 0 && ny < h {
             let idx = (ny as u32 * width + nx as u32) as usize;
             if map[idx] != 0 {
-                result.push((Coordinate { x: nx as u32, y: ny as u32 }, 1));
+                result.push((
+                    Coordinate {
+                        x: nx as u32,
+                        y: ny as u32,
+                    },
+                    1,
+                ));
             }
         }
     }
@@ -314,8 +350,14 @@ pub fn astar_single(
     start: (u32, u32),
     goal: (u32, u32),
 ) -> Option<Path> {
-    let start = Coordinate { x: start.0, y: start.1 };
-    let goal = Coordinate { x: goal.0, y: goal.1 };
+    let start = Coordinate {
+        x: start.0,
+        y: start.1,
+    };
+    let goal = Coordinate {
+        x: goal.0,
+        y: goal.1,
+    };
 
     // Bounds check
     if start.x >= width || start.y >= height || goal.x >= width || goal.y >= height {
@@ -407,7 +449,7 @@ fn get_prioritized_actions(
     map: &[u8],
 ) -> Vec<Action> {
     let mut actions = Vec::with_capacity(5);
-    
+
     // Add cardinal Move actions
     for (neighbor, _) in neighbors(pos, width, height, map) {
         actions.push(Action {
@@ -417,7 +459,7 @@ fn get_prioritized_actions(
             priority: heuristic(neighbor, goal),
         });
     }
-    
+
     // Add NoOp action (stay in place / wait)
     actions.push(Action {
         action_type: ActionType::NoOp,
@@ -425,21 +467,17 @@ fn get_prioritized_actions(
         target: pos,
         priority: heuristic(pos, goal) + 1, // slightly worse than moving toward goal
     });
-    
+
     // Sort by priority (lower distance to goal = better)
     actions.sort_by_key(|a| a.priority);
-    
+
     actions
 }
 
 /// Get prioritized actions using Grid.
-fn get_prioritized_actions_grid(
-    pos: Coordinate,
-    goal: Coordinate,
-    grid: &Grid,
-) -> Vec<Action> {
+fn get_prioritized_actions_grid(pos: Coordinate, goal: Coordinate, grid: &Grid) -> Vec<Action> {
     let mut actions = Vec::with_capacity(5);
-    
+
     // Add cardinal Move actions
     for (neighbor, _) in neighbors_grid(pos, grid) {
         actions.push(Action {
@@ -449,7 +487,7 @@ fn get_prioritized_actions_grid(
             priority: heuristic(neighbor, goal),
         });
     }
-    
+
     // Add NoOp action (stay in place / wait)
     actions.push(Action {
         action_type: ActionType::NoOp,
@@ -457,26 +495,26 @@ fn get_prioritized_actions_grid(
         target: pos,
         priority: heuristic(pos, goal) + 1,
     });
-    
+
     actions.sort_by_key(|a| a.priority);
     actions
 }
 
 /// Check for conflicts between two agents' actions.
 /// Returns true if there is a conflict.
-/// 
+///
 /// Conflict types:
 /// 1. Vertex conflict: Two agents move to the same cell
 /// 2. Edge conflict: Two agents swap positions (A->B and B->A)
 fn has_conflict(action_a: &Action, action_b: &Action) -> bool {
     // NoOp actions don't cause conflicts with movement
     // (but can cause vertex conflict if another agent moves INTO the NoOp agent's cell)
-    
+
     // Vertex conflict: both agents want to be in the same cell
     if action_a.target == action_b.target {
         return true;
     }
-    
+
     // Edge conflict (swap): agent A goes from X to Y, agent B goes from Y to X
     // Only check if both are actually moving (not NoOp)
     if action_a.action_type == ActionType::Move && action_b.action_type == ActionType::Move {
@@ -484,7 +522,7 @@ fn has_conflict(action_a: &Action, action_b: &Action) -> bool {
             return true;
         }
     }
-    
+
     false
 }
 
@@ -504,47 +542,40 @@ pub fn solve_mapf(
     agents: &[((u32, u32), (u32, u32))], // (start, goal) pairs
 ) -> Option<Vec<Path>> {
     let num_agents = agents.len();
-    
+
     // Current positions
     let mut positions: Vec<Coordinate> = agents
         .iter()
         .map(|&((sx, sy), _)| Coordinate { x: sx, y: sy })
         .collect();
-    
+
     // Goals
     let goals: Vec<Coordinate> = agents
         .iter()
         .map(|&(_, (gx, gy))| Coordinate { x: gx, y: gy })
         .collect();
-    
+
     // Paths being built
     let mut paths: Vec<Vec<Coordinate>> = positions.iter().map(|&p| vec![p]).collect();
-    
+
     // Maximum timesteps to prevent infinite loops
     let max_timesteps: u32 = (width + height) * 1000;
-    
+
     for _t in 0..max_timesteps {
         // Check if all agents have reached their goals
         let all_done: bool = positions.iter().zip(goals.iter()).all(|(p, g)| p == g);
         if all_done {
             break;
         }
-        
+
         // Committed actions for this timestep
         let mut committed_actions: Vec<Option<Action>> = vec![None; num_agents];
-        
+
         // Process agents in priority order (by index)
         for i in 0..num_agents {
-            
             // Get prioritized actions
-            let actions = get_prioritized_actions(
-                positions[i],
-                goals[i],
-                width,
-                height,
-                map,
-            );
-            
+            let actions = get_prioritized_actions(positions[i], goals[i], width, height, map);
+
             // Try each action in priority order
             let mut found_action = false;
             for action in actions {
@@ -558,24 +589,27 @@ pub fn solve_mapf(
                         }
                     }
                 }
-                
+
                 if has_any_conflict {
                     continue;
                 }
-                
+
                 // This action is valid - commit it
                 committed_actions[i] = Some(action);
                 found_action = true;
                 break;
             }
-            
+
             if !found_action {
                 // Agent is stuck - no valid action available
-                eprintln!("Agent {} stuck at ({}, {})", i, positions[i].x, positions[i].y);
+                eprintln!(
+                    "Agent {} stuck at ({}, {})",
+                    i, positions[i].x, positions[i].y
+                );
                 return None;
             }
         }
-        
+
         // Apply all committed actions
         for i in 0..num_agents {
             if let Some(action) = committed_actions[i] {
@@ -588,7 +622,7 @@ pub fn solve_mapf(
             }
         }
     }
-    
+
     // Verify all agents reached their goals
     for (i, (pos, goal)) in positions.iter().zip(goals.iter()).enumerate() {
         if pos != goal {
@@ -596,54 +630,47 @@ pub fn solve_mapf(
             return None;
         }
     }
-    
+
     Some(paths.into_iter().map(|steps| Path { steps }).collect())
 }
 
 /// Solve MAPF using a pre-parsed Grid (more efficient for multiple solves).
-pub fn solve_mapf_grid(
-    grid: &Grid,
-    agents: &[((u32, u32), (u32, u32))],
-) -> Option<Vec<Path>> {
+pub fn solve_mapf_grid(grid: &Grid, agents: &[((u32, u32), (u32, u32))]) -> Option<Vec<Path>> {
     let num_agents = agents.len();
-    
+
     // Current positions
     let mut positions: Vec<Coordinate> = agents
         .iter()
         .map(|&((sx, sy), _)| Coordinate { x: sx, y: sy })
         .collect();
-    
+
     // Goals
     let goals: Vec<Coordinate> = agents
         .iter()
         .map(|&(_, (gx, gy))| Coordinate { x: gx, y: gy })
         .collect();
-    
+
     // Paths being built
     let mut paths: Vec<Vec<Coordinate>> = positions.iter().map(|&p| vec![p]).collect();
-    
+
     // Maximum timesteps to prevent infinite loops
     let max_timesteps = (grid.width + grid.height) * 4;
-    
+
     for _t in 0..max_timesteps {
         // Check if all agents have reached their goals
         let all_done = positions.iter().zip(goals.iter()).all(|(p, g)| p == g);
         if all_done {
             break;
         }
-        
+
         // Committed actions for this timestep
         let mut committed_actions: Vec<Option<Action>> = vec![None; num_agents];
-        
+
         // Process agents in priority order (by index)
         for i in 0..num_agents {
             // Get prioritized actions
-            let actions = get_prioritized_actions_grid(
-                positions[i],
-                goals[i],
-                grid,
-            );
-            
+            let actions = get_prioritized_actions_grid(positions[i], goals[i], grid);
+
             // Try each action in priority order
             let mut found_action = false;
             for action in actions {
@@ -657,23 +684,26 @@ pub fn solve_mapf_grid(
                         }
                     }
                 }
-                
+
                 if has_any_conflict {
                     continue;
                 }
-                
+
                 // This action is valid - commit it
                 committed_actions[i] = Some(action);
                 found_action = true;
                 break;
             }
-            
+
             if !found_action {
-                eprintln!("Agent {} stuck at ({}, {})", i, positions[i].x, positions[i].y);
+                eprintln!(
+                    "Agent {} stuck at ({}, {})",
+                    i, positions[i].x, positions[i].y
+                );
                 return None;
             }
         }
-        
+
         // Apply all committed actions
         for i in 0..num_agents {
             if let Some(action) = committed_actions[i] {
@@ -685,7 +715,7 @@ pub fn solve_mapf_grid(
             }
         }
     }
-    
+
     // Verify all agents reached their goals
     for (i, (pos, goal)) in positions.iter().zip(goals.iter()).enumerate() {
         if pos != goal {
@@ -693,18 +723,18 @@ pub fn solve_mapf_grid(
             return None;
         }
     }
-    
+
     Some(paths.into_iter().map(|steps| Path { steps }).collect())
 }
 
 /// Global state for centralized MAPF A*
 #[derive(Clone, Eq, PartialEq, Hash)]
 struct GlobalState {
-    positions: Vec<Coordinate>, // Current positions of all agents
+    positions: Vec<Coordinate>,  // Current positions of all agents
     paths: Vec<Vec<Coordinate>>, // Paths for all agents so far
-    cost: u32, // Total cost so far
-    timestep: u32, // Current timestep
-    goals: Vec<Coordinate>, // Store goals for f_cost
+    cost: u32,                   // Total cost so far
+    timestep: u32,               // Current timestep
+    goals: Vec<Coordinate>,      // Store goals for f_cost
 }
 
 // Implement ordering for BinaryHeap (min-heap by f_cost)
@@ -724,7 +754,9 @@ impl PartialOrd for GlobalState {
 impl GlobalState {
     /// Heuristic: sum of Manhattan distances to goals
     fn heuristic(&self) -> u32 {
-        self.positions.iter().zip(self.goals.iter())
+        self.positions
+            .iter()
+            .zip(self.goals.iter())
             .map(|(p, g)| heuristic(*p, *g))
             .sum()
     }
@@ -742,8 +774,14 @@ pub fn solve_mapf_centralized(
     agents: &[((u32, u32), (u32, u32))],
 ) -> Option<Vec<Path>> {
     let num_agents = agents.len();
-    let starts: Vec<Coordinate> = agents.iter().map(|&((sx, sy), _)| Coordinate { x: sx, y: sy }).collect();
-    let goals: Vec<Coordinate> = agents.iter().map(|&(_, (gx, gy))| Coordinate { x: gx, y: gy }).collect();
+    let starts: Vec<Coordinate> = agents
+        .iter()
+        .map(|&((sx, sy), _)| Coordinate { x: sx, y: sy })
+        .collect();
+    let goals: Vec<Coordinate> = agents
+        .iter()
+        .map(|&(_, (gx, gy))| Coordinate { x: gx, y: gy })
+        .collect();
 
     // Initial state
     let start_state = GlobalState {
@@ -765,9 +803,20 @@ pub fn solve_mapf_centralized(
     // Main search loop
     while let Some(state) = open.pop() {
         // Check if all agents reached their goals
-        if state.positions.iter().zip(state.goals.iter()).all(|(p, g)| p == g) {
+        if state
+            .positions
+            .iter()
+            .zip(state.goals.iter())
+            .all(|(p, g)| p == g)
+        {
             // Return solution paths
-            return Some(state.paths.into_iter().map(|steps| Path { steps }).collect());
+            return Some(
+                state
+                    .paths
+                    .into_iter()
+                    .map(|steps| Path { steps })
+                    .collect(),
+            );
         }
 
         // Generate all possible moves for each agent (including wait)
@@ -801,7 +850,12 @@ pub fn solve_mapf_centralized(
                 current.pop();
             }
         }
-        backtrack(&moves_per_agent, &mut Vec::with_capacity(num_agents), 0, &mut joint_moves);
+        backtrack(
+            &moves_per_agent,
+            &mut Vec::with_capacity(num_agents),
+            0,
+            &mut joint_moves,
+        );
 
         // For each joint move, check for conflicts and expand
         for next_positions in joint_moves {
@@ -813,15 +867,21 @@ pub fn solve_mapf_centralized(
             // Edge conflict: agents swap positions
             let mut edge_conflict = false;
             for i in 0..num_agents {
-                for j in (i+1)..num_agents {
-                    if state.positions[i] == next_positions[j] && state.positions[j] == next_positions[i] {
+                for j in (i + 1)..num_agents {
+                    if state.positions[i] == next_positions[j]
+                        && state.positions[j] == next_positions[i]
+                    {
                         edge_conflict = true;
                         break;
                     }
                 }
-                if edge_conflict { break; }
+                if edge_conflict {
+                    break;
+                }
             }
-            if edge_conflict { continue; }
+            if edge_conflict {
+                continue;
+            }
 
             // Check if already visited
             let visit_key = (next_positions.clone(), state.timestep + 1);

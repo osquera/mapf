@@ -41,16 +41,11 @@ pub async fn register(
 
     // Check if username already exists
     if let Some(_) = state.db.get_user_by_username(&req.username).await? {
-        return Err(AppError::BadRequest(
-            "Username already exists".to_string(),
-        ));
+        return Err(AppError::BadRequest("Username already exists".to_string()));
     }
 
     // Create user
-    let user = state
-        .db
-        .create_user(&req.username, &req.email)
-        .await?;
+    let user = state.db.create_user(&req.username, &req.email).await?;
 
     // Generate API key
     let api_key = generate_api_key();
@@ -67,9 +62,6 @@ pub async fn register(
     Ok(Json(RegisterResponse {
         user_id: user.id.to_string(),
         api_key: api_key.clone(),
-        message: format!(
-            "User created successfully. Save your API key: {}",
-            api_key
-        ),
+        message: format!("User created successfully. Save your API key: {}", api_key),
     }))
 }
