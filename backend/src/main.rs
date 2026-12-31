@@ -23,6 +23,7 @@ mod db;
 mod error;
 mod executor;
 mod local_test;
+mod methods;
 mod scoring;
 mod suites;
 mod validation;
@@ -124,6 +125,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         .route("/api/submissions/:id", get(api::submissions::get))
         .route("/api/versions", get(api::leaderboard::versions))
         .route("/api/suites", get(api::leaderboard::suites))
+        .route("/api/methods", get(api::leaderboard::methods))
         .route("/api/leaderboard", get(api::leaderboard::suite))
         .route("/api/leaderboard/level", get(api::leaderboard::level))
         .layer(TraceLayer::new_for_http())

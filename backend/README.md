@@ -58,6 +58,8 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 - **GET /api/suites** - Suites a solver can be submitted to, with their levels
   - Query params: `version` (default: the one open for submissions)
 
+- **GET /api/methods** - Kinds of solvers (`src/methods.rs`), with the papers that introduced them
+
 - **GET /api/leaderboard** - Rank solvers over a whole suite. `earlier` lists solvers that were last ranked in an earlier version
   - Query params: `version` (default: the one currently ranked), `suite` (default: `all`), `sort` (`score`, `cost` or `speed`), `limit` (default: 100)
 
@@ -74,7 +76,7 @@ Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
 
 - **POST /api/submit** - Submit verified solver to leaderboard
   - Header: `Authorization: Bearer <api_key>`
-  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, suite: string }`
+  - Body: [solver upload](#solver-uploads) with `{ solver_name: string, suite: string, method?: string }`, where `method` is an `id` from `/api/methods`
   - Runs the solver on every level of the suite. Single levels can't be submitted, only tested with `/api/verify`
   - Returns: 202 with `{ submission_id, levels }`
 

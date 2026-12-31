@@ -11,6 +11,14 @@ const suites = [
 	{ name: 'maze', ladders: [maze] }
 ];
 
+const methods = [
+	{
+		id: 'cbs',
+		name: 'Conflict-based search',
+		paper: { title: 'CBS paper', authors: 'Sharon', year: 2012, url: 'https://doi.org/cbs' }
+	}
+];
+
 /** Serve fake backend responses, keyed by path */
 async function mockBackend(page: Page, responses: Record<string, (url: URL) => unknown>) {
 	await page.route('http://localhost:3000/**', (route) => {
@@ -29,6 +37,7 @@ const versions = (ranked: number, open: number) => ({
 const entry = (username: string, solver_name: string) => ({
 	username,
 	solver_name,
+	method: username === 'ann' ? 'cbs' : null,
 	score: 71.23,
 	optimal: 1,
 	solved: 2,
@@ -40,6 +49,7 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await mockBackend(page, {
 		'/api/versions': () => versions(1, 1),
 		'/api/suites': () => suites,
+		'/api/methods': () => methods,
 		'/api/leaderboard': ({ searchParams: q }) => ({
 			version: 1,
 			levels: 3,
@@ -61,7 +71,21 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	});
 	await page.goto('/leaderboard');
 	const cells = page.locator('tbody td');
-	await expect(cells).toHaveText(['#1', 'all-score', 'ann', '71.2', '2 / 3', '1', '66.7', '50.0']);
+	await expect(cells).toHaveText([
+		'#1',
+		'all-score',
+		'ann',
+		'Conflict-based search',
+		'71.2',
+		'2 / 3',
+		'1',
+		'66.7',
+		'50.0'
+	]);
+	const paper = page.getByRole('link', { name: 'Conflict-based search' });
+	await expect(paper).toHaveAttribute('href', 'https://doi.org/cbs');
+	const mapPapers = page.getByTestId('map-papers').getByRole('link');
+	await expect(mapPapers).toHaveCount(2);
 	// Nothing about versions while there is only one
 	await expect(page.getByLabel('Version')).toHaveCount(0);
 	await expect(page.getByTestId('earlier')).toHaveCount(0);
@@ -70,11 +94,12 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await expect(cells).toContainText(['all-speed']);
 	await page.getByLabel('Maps').selectOption('maze');
 	await expect(cells).toContainText(['maze-speed']);
+	await expect(mapPapers).toHaveText(['Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks']);
 
 	await page.getByLabel('Level').selectOption({ label: 'maze-32-32-2-even-1' });
-	await expect(cells).toHaveText(['#1', 'level-2', 'bob', '71.2', '12 ✓', '9', '5']);
+	await expect(cells).toHaveText(['#1', 'level-2', 'bob', '–', '71.2', '12 ✓', '9', '5']);
 	await page.getByLabel('Agents').selectOption('10');
-	await expect(cells).toHaveText(['#1', 'level-10', 'bob', '71.2', '12', '9', '5']);
+	await expect(cells).toHaveText(['#1', 'level-10', 'bob', '–', '71.2', '12', '9', '5']);
 });
 
 test('leaderboard shows other versions and solvers from earlier ones', async ({ page }) => {
@@ -98,6 +123,7 @@ test('leaderboard shows other versions and solvers from earlier ones', async ({ 
 	await expect(earlier.locator('tbody td')).toHaveText([
 		'old',
 		'bob',
+		'–',
 		'#34 in version 1',
 		'71.2',
 		'2 / 2'
@@ -122,6 +148,7 @@ test('upload page submits to a suite and shows progress', async ({ page }) => {
 	let polls = 0;
 	await mockBackend(page, {
 		'/api/suites': () => suites,
+		'/api/methods': () => methods,
 		'/api/submit': () => ({ submission_id: 'abc', levels: 2 }),
 		'/api/submissions/abc': () => {
 			const completed = ++polls > 1;
@@ -140,6 +167,8 @@ test('upload page submits to a suite and shows progress', async ({ page }) => {
 	});
 	await page.goto('/upload');
 	await page.getByLabel('Levels').selectOption('maze');
+	await page.getByLabel('Method').selectOption('cbs');
+	await expect(page.getByRole('link', { name: 'CBS paper' })).toBeVisible();
 	await page.locator('input[type="file"]').setInputFiles('static/test-solver.wasm');
 	await expect(page.getByLabel('Solver name')).toHaveValue('test-solver');
 	await page.getByLabel('API key').fill('key');
@@ -148,6 +177,7 @@ test('upload page submits to a suite and shows progress', async ({ page }) => {
 	await page.getByRole('button', { name: 'Submit solver' }).click();
 	const sent = await request;
 	expect(sent.headers()['authorization']).toBe('Bearer key');
+	expect(sent.postData()).toContain('"method":"cbs"');
 
 	const progress = page.getByTestId('progress');
 	await expect(progress).toContainText('0 of 2 levels run');

@@ -155,7 +155,7 @@ impl Arena {
     }
 
     async fn submit(&self, key: &str, mode: &str, suite: &str) -> Uuid {
-        let request = json!({ "solver_name": mode, "suite": suite });
+        let request = json!({ "solver_name": mode, "suite": suite, "method": "cbs" });
         let response = self.upload("/api/submit", key, solver(mode), request).await;
         assert_eq!(response.status(), StatusCode::ACCEPTED);
         let body: Value = response.json().await.unwrap();
@@ -249,6 +249,10 @@ async fn ranks_submitted_solvers() {
     let response = arena.upload("/api/submit", &ann, solver("plan"), request).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
+    let request = json!({ "solver_name": "x", "suite": "empty", "method": "nope" });
+    let response = arena.upload("/api/submit", &ann, solver("plan"), request).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
     let useless = arena.submit(&eve, "wait", "empty").await;
     let naive = arena.submit(&bob, "naive", "empty").await;
     let good = arena.submit(&ann, "plan", "empty").await;
@@ -265,6 +269,7 @@ async fn ranks_submitted_solvers() {
     arena.all_finished().await;
     let board = arena.get("/api/leaderboard?suite=empty").await;
     assert_eq!(board["entries"][0]["submission_id"], json!(good));
+    assert_eq!(board["entries"][0]["method"], "cbs");
     let (good, naive, useless) =
         (arena.finished(good).await, arena.finished(naive).await, arena.finished(useless).await);
     assert!(good["levels_solved"].as_u64() > naive["levels_solved"].as_u64());
@@ -381,6 +386,7 @@ async fn releases_new_levels() {
     assert_eq!(arena.get("/api/versions").await, after);
     let new_board = arena.get("/api/leaderboard?suite=empty").await;
     assert_eq!(new_board["version"], 2);
+    assert_eq!(new_board["entries"][0]["method"], "cbs", "kept when run again");
     assert_eq!(users(&new_board), ["ann", "eve", "u1", "u2"]);
     // The others are listed with their last rank
     let earlier: Vec<_> = new_board["earlier"].as_array().unwrap().iter().collect();

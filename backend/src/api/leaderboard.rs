@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     db::{LevelEntry, SortBy, SuiteEntry, Versions},
     error::{AppError, Result},
+    methods::{Method, METHODS},
     suites::{self, Suite},
 };
 
@@ -104,6 +105,12 @@ pub async fn suites(
     let versions = state.db.versions().await?;
     let version = choose(query.version, versions.open, &versions)?;
     Ok(Json(suites::list(version)))
+}
+
+/// GET /api/methods
+/// Kinds of solvers, with their papers
+pub async fn methods() -> Json<&'static [Method]> {
+    Json(METHODS)
 }
 
 /// GET /api/leaderboard

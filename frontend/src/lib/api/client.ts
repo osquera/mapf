@@ -30,6 +30,8 @@ export interface SubmitRequest {
 	solver_name: string;
 	/** Name of a suite from `getSuites` */
 	suite: string;
+	/** Id of a method from `getMethods` */
+	method?: string;
 	wasmBytes: Uint8Array;
 }
 
@@ -44,6 +46,20 @@ export interface Ladder {
 	map_name: string;
 	scenario_id: string;
 	agent_counts: number[];
+}
+
+export interface Paper {
+	title: string;
+	authors: string;
+	year: number;
+	url: string;
+}
+
+/** A kind of solver, with the paper that introduced it */
+export interface Method {
+	id: string;
+	name: string;
+	paper: Paper;
 }
 
 /** A group of levels that solvers are submitted to and ranked on */
@@ -94,6 +110,7 @@ export interface SuiteEntry {
 	submission_id: string;
 	username: string;
 	solver_name: string;
+	method: string | null;
 	solved: number;
 	/** Levels solved with a cost known to be the lowest possible */
 	optimal: number;
@@ -133,6 +150,7 @@ export interface LevelEntry {
 	submission_id: string;
 	username: string;
 	solver_name: string;
+	method: string | null;
 	score: number;
 	optimal: boolean | null;
 	cost: number;
@@ -252,6 +270,11 @@ export class BackendClient {
 	/** Get the suites of a version, by default the one solvers can be submitted to */
 	async getSuites(version?: number): Promise<Suite[]> {
 		return this.get(version ? `/api/suites?version=${version}` : '/api/suites');
+	}
+
+	/** Get the kinds of solvers to choose from when submitting */
+	async getMethods(): Promise<Method[]> {
+		return this.get('/api/methods');
 	}
 
 	/** Get the progress and per-level results of a submission */

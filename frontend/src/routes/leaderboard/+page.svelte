@@ -3,17 +3,19 @@
 	import {
 		backendClient,
 		type LevelEntry,
+		type Method,
 		type SortBy,
 		type Suite,
 		type SuiteLeaderboard,
 		type Versions
 	} from '$lib/api';
-	import { suiteLabel } from '$lib/suites';
+	import { mapPapers, suiteLabel } from '$lib/suites';
 
 	let versions = $state<Versions | null>(null);
 	let version = $state(0);
 	let suites: Suite[] = $state([]);
 	let suiteName = $state('all');
+	let methods: Method[] = $state([]);
 	let sort: SortBy = $state('score');
 	/** Scenario of a single level, or empty to rank over the whole suite */
 	let scenarioId = $state('');
@@ -30,6 +32,11 @@
 	const entryCount = $derived(ladder ? levelEntries.length : (overall?.entries.length ?? 0));
 
 	onMount(async () => {
+		// The ranking is useful without them
+		backendClient.getMethods().then(
+			(result) => (methods = result),
+			(e) => console.warn('Failed to fetch the methods', e)
+		);
 		try {
 			versions = await backendClient.getVersions();
 			version = versions.ranked;
@@ -97,6 +104,20 @@
 	const scenarioLabel = (id: string) => id.replace(/^.*\//, '').replace(/\.scen$/, '');
 </script>
 
+{#snippet methodCell(id: string | null)}
+	{@const method = methods.find((m) => m.id === id)}
+	<td>
+		{#if method}
+			{@const { title, authors, year, url } = method.paper}
+			<a href={url} target="_blank" rel="noopener" title="{title}, {authors}, {year}"
+				>{method.name}</a
+			>
+		{:else}
+			{id ?? '–'}
+		{/if}
+	</td>
+{/snippet}
+
 <h1>🏆 Leaderboard</h1>
 
 <div class="controls">
@@ -159,6 +180,13 @@
 		Version {versions.open} of the levels is being run now, and will be ranked when it is done.
 	{/if}
 </p>
+<p class="hint" data-testid="map-papers">
+	Maps:
+	{#each mapPapers(suiteName) as paper, i}
+		{i > 0 ? ' · ' : ''}<a href={paper.url} target="_blank" rel="noopener">{paper.title}</a>,
+		{paper.authors}, {paper.year}
+	{/each}
+</p>
 
 {#if error}
 	<p class="error">{error}</p>
@@ -171,6 +199,7 @@
 				<th>Rank</th>
 				<th>Solver</th>
 				<th>Author</th>
+				<th>Method</th>
 				<th>Score</th>
 				{#if ladder}
 					<th>Cost</th>
@@ -191,6 +220,7 @@
 						<td class="rank">#{i + 1}</td>
 						<td class="solver">{entry.solver_name}</td>
 						<td>{entry.username}</td>
+						{@render methodCell(entry.method)}
 						<td>{entry.score.toFixed(1)}</td>
 						<td>{entry.cost.toLocaleString()}{entry.optimal ? ' ✓' : ''}</td>
 						<td>{entry.makespan.toLocaleString()}</td>
@@ -203,6 +233,7 @@
 						<td class="rank">#{i + 1}</td>
 						<td class="solver">{entry.solver_name}</td>
 						<td>{entry.username}</td>
+						{@render methodCell(entry.method)}
 						<td>{entry.score.toFixed(1)}</td>
 						<td>{entry.solved} / {overall.levels}</td>
 						<td>{entry.optimal}</td>
@@ -213,7 +244,7 @@
 			{/if}
 			{#if !error && entryCount === 0}
 				<tr>
-					<td colspan="8">
+					<td colspan="9">
 						{#if loading}
 							Loading...
 						{:else}
@@ -238,6 +269,7 @@
 				<tr>
 					<th>Solver</th>
 					<th>Author</th>
+					<th>Method</th>
 					<th>Last ranked</th>
 					<th>Score then</th>
 					<th>Solved then</th>
@@ -248,6 +280,7 @@
 					<tr>
 						<td class="solver">{entry.solver_name}</td>
 						<td>{entry.username}</td>
+						{@render methodCell(entry.method)}
 						<td>#{entry.rank} in version {entry.version}</td>
 						<td>{entry.score.toFixed(1)}</td>
 						<td>{entry.solved} / {entry.levels}</td>

@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { backendClient, type SubmissionStatus, type Suite } from '$lib/api';
+	import { backendClient, type Method, type SubmissionStatus, type Suite } from '$lib/api';
 	import { levelCount, suiteLabel } from '$lib/suites';
 
 	const POLL_MS = 2000;
 
 	let suites: Suite[] = $state([]);
 	let suiteName = $state('all');
+	let methods: Method[] = $state([]);
+	let methodId = $state('');
+	const method = $derived(methods.find((m) => m.id === methodId));
 	let file: File | null = $state(null);
 	let solverName = $state('');
 	let apiKey = $state('');
@@ -27,7 +30,10 @@
 
 	onMount(async () => {
 		try {
-			suites = await backendClient.getSuites();
+			[suites, methods] = await Promise.all([
+				backendClient.getSuites(),
+				backendClient.getMethods()
+			]);
 		} catch {
 			error = 'The backend is not available, so solvers cannot be submitted right now.';
 		}
@@ -76,6 +82,7 @@
 			const { submission_id } = await backendClient.submit({
 				solver_name: solverName,
 				suite: suiteName,
+				method: methodId || undefined,
 				wasmBytes
 			});
 			clearTimeout(pollTimer);
@@ -117,6 +124,22 @@
 		Solver name
 		<input type="text" bind:value={solverName} maxlength="255" required />
 	</label>
+	<label>
+		Method (optional, shown on the leaderboard)
+		<select bind:value={methodId} disabled={methods.length === 0}>
+			<option value="">Other or not specified</option>
+			{#each methods as m}
+				<option value={m.id}>{m.name}</option>
+			{/each}
+		</select>
+	</label>
+	{#if method}
+		<p class="hint">
+			Pick the one your solver is mainly based on. Introduced in
+			<a href={method.paper.url} target="_blank" rel="noopener">{method.paper.title}</a>,
+			{method.paper.authors}, {method.paper.year}.
+		</p>
+	{/if}
 	<label>
 		Levels
 		<select bind:value={suiteName} disabled={suites.length === 0}>

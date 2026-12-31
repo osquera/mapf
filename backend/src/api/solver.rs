@@ -15,6 +15,7 @@ use crate::{
     auth::AuthenticatedUser,
     benchmark::Problem,
     error::{AppError, Result},
+    methods,
     suites,
     validation::{self, Coordinate, GridMap},
 };
@@ -61,6 +62,8 @@ pub struct SubmitRequest {
     pub solver_name: String,
     /// Suite to run, see `GET /api/suites`
     pub suite: String,
+    /// What it is based on, see `GET /api/methods`
+    pub method: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -200,6 +203,9 @@ pub async fn submit(
     if req.solver_name.is_empty() {
         return Err(AppError::BadRequest("solver_name is required".to_string()));
     }
+    if let Some(method) = req.method.as_deref().filter(|id| !methods::exists(id)) {
+        return Err(AppError::BadRequest(format!("Unknown method: {method}")));
+    }
     let version = state.db.versions().await?.open;
     let suite = suites::find(version, &req.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", req.suite)))?;
@@ -218,6 +224,7 @@ pub async fn submit(
         .queue_submission(
             auth.user_id,
             &req.solver_name,
+            req.method.as_deref(),
             version,
             suite.name,
             &wasm_hash,
