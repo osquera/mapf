@@ -1,6 +1,6 @@
 import type { Paper, Suite } from './api';
 
-export const MAPF_BENCHMARKS: Paper = {
+const MAPF_BENCHMARKS: Paper = {
 	title: 'Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks',
 	authors: 'Stern et al.',
 	year: 2019,
