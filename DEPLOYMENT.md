@@ -1,12 +1,16 @@
-# Deploying to Hetzner Server
+# Deploying mapf.dev
 
-This guide covers deploying the MAPF backend to your Hetzner dedicated server.
+The website runs on Cloudflare Pages. This guide puts the backend on a Linux server of
+your own.
 
 ## Prerequisites
 
-- Hetzner server with Ubuntu 22.04+ or Debian 11+
+- An x86 server with Ubuntu 24.04 or newer, 2 cores and 8 GB of memory. The speed score
+  counts instructions, so a faster CPU only shortens the queue
 - SSH access
-- Domain name pointing to server (optional but recommended)
+- A DNS record for `api.mapf.dev` that points to the server. In Cloudflare, set it to
+  "DNS only". Otherwise the sign-in limits see Cloudflare's addresses instead of the
+  users'
 
 ## Server Setup
 
@@ -19,13 +23,10 @@ ssh user@your-server.com
 # Update system
 sudo apt update && sudo apt upgrade -y
 
-# Install Docker
+# Install Docker, which includes Docker Compose
 curl -fsSL https://get.docker.com -o get-docker.sh
 sudo sh get-docker.sh
 sudo usermod -aG docker $USER
-
-# Install Docker Compose
-sudo apt install docker-compose-plugin
 
 # Logout and login for docker group to take effect
 exit
@@ -54,7 +55,6 @@ docker save mapf-server:latest | gzip > mapf-server.tar.gz
 # Transfer to server
 scp mapf-server.tar.gz user@your-server.com:/opt/mapf/
 scp backend/docker-compose.yml user@your-server.com:/opt/mapf/
-scp backend/migrations user@your-server.com:/opt/mapf/ -r
 ```
 
 On the server:
@@ -68,7 +68,7 @@ docker load < mapf-server.tar.gz
 # Create .env with a random database password. Never commit this file
 cat > .env << EOF
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
-CORS_ALLOWED_ORIGINS=https://mapf.dev,https://www.mapf.dev
+CORS_ALLOWED_ORIGINS=https://mapf.dev
 EOF
 chmod 600 .env
 ```
@@ -86,21 +86,38 @@ sudo runsc install -- --host-uds=create
 sudo systemctl restart docker
 
 # Should print "Starting gVisor..."
-docker run --rm --runtime=runsc debian:bookworm-slim dmesg
+docker run --rm --runtime=runsc --cap-add SYSLOG debian:bookworm-slim dmesg
 ```
 
 Security fixes arrive through normal package updates (`apt upgrade`).
 
-### 5. Start Services
+### 5. Create the Secret Maps
+
+Submissions are also run on secret maps, to detect memorised answers. Create them once,
+directly on the server:
+
+```bash
+cd /opt/mapf
+
+# 10001 is the user inside the container
+sudo install -d -o 10001 -g 10001 -m 700 secret-maps
+docker run --rm --network none -e DATABASE_URL=postgres://unused \
+  -v /opt/mapf/secret-maps:/secret-maps \
+  mapf-server:latest /app/mapf-server generate-secret-maps /secret-maps
+```
+
+Keep a private backup, and never commit or share them.
+
+### 6. Start Services
 
 ```bash
 cd /opt/mapf
 
 # Start PostgreSQL and backend
-docker-compose up -d
+docker compose up -d
 
 # Check logs
-docker-compose logs -f
+docker compose logs -f
 
 # Verify health
 curl http://localhost:3000/health
@@ -287,7 +304,7 @@ sudo systemctl status mapf-server mapf-runner mapf-worker
 
 ```bash
 # Docker Compose
-docker-compose logs -f backend
+docker compose logs -f backend
 
 # Systemd
 sudo journalctl -u mapf-server -f
@@ -297,10 +314,10 @@ sudo journalctl -u mapf-server -f
 
 ```bash
 # Backup
-docker-compose exec postgres pg_dump -U mapf mapf_arena > backup.sql
+docker compose exec -T postgres pg_dump -U mapf mapf_arena > backup.sql
 
 # Restore
-docker-compose exec -T postgres psql -U mapf mapf_arena < backup.sql
+docker compose exec -T postgres psql -U mapf mapf_arena < backup.sql
 ```
 
 ## Updating
@@ -308,16 +325,14 @@ docker-compose exec -T postgres psql -U mapf mapf_arena < backup.sql
 ```bash
 cd /opt/mapf
 
-# Pull new image
-scp mapf-server.tar.gz user@your-server.com:/opt/mapf/
+# After copying the new mapf-server.tar.gz here, as in "Transfer Files"
 docker load < mapf-server.tar.gz
 
-# Restart services
-docker-compose down
-docker-compose up -d
+# Restart what changed
+docker compose up -d
 
 # Check logs
-docker-compose logs -f
+docker compose logs -f
 ```
 
 ## Signing in
@@ -357,13 +372,12 @@ Users have to come back to the address they started from, so redirect
 
 ## Frontend Configuration
 
-Update your frontend [.env](../frontend/.env):
+In the settings of the Cloudflare Pages project, add this variable for production, and
+deploy again:
 
 ```env
 VITE_BACKEND_URL=https://api.mapf.dev
 ```
-
-Rebuild and redeploy frontend to Cloudflare Pages.
 
 ## Security Checklist
 
@@ -382,20 +396,20 @@ Rebuild and redeploy frontend to Cloudflare Pages.
 
 ```bash
 # Check logs
-docker-compose logs backend
+docker compose logs backend
 
 # Check database connection
-docker-compose exec backend curl http://localhost:3000/health
+curl http://localhost:3000/health
 ```
 
 ### Database connection errors
 
 ```bash
 # Check PostgreSQL is running
-docker-compose ps
+docker compose ps
 
 # Test connection
-docker-compose exec postgres psql -U mapf -d mapf_arena -c "SELECT 1;"
+docker compose exec postgres psql -U mapf -d mapf_arena -c "SELECT 1;"
 ```
 
 ### High memory usage
@@ -443,8 +457,8 @@ MAX_WASM_SIZE_MB: 5
 ## Support
 
 For issues, check:
-- Backend logs: `docker-compose logs -f`
-- Database logs: `docker-compose logs postgres`
+- Backend logs: `docker compose logs -f`
+- Database logs: `docker compose logs postgres`
 - Nginx logs: `/var/log/nginx/error.log`
 
-Report bugs at: https://github.com/your-org/mapf/issues
+Report bugs at: https://github.com/osquera/mapf/issues
