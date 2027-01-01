@@ -137,9 +137,9 @@
 {/snippet}
 
 {#snippet scoreCell(score: number)}
-	<td class="py-3 pl-3 text-right sm:pl-4 font-mono text-sm font-semibold">
+	<td class="py-3 pl-3 text-right font-mono text-sm font-semibold sm:pl-4">
 		{score.toFixed(1)}
-		<div class="mt-1.5 ml-auto h-0.5 w-12 sm:w-16 bg-line" aria-hidden="true">
+		<div class="mt-1.5 ml-auto h-0.5 w-12 bg-line sm:w-16" aria-hidden="true">
 			<div class="h-full bg-accent" style:width="{score}%"></div>
 		</div>
 	</td>
@@ -148,7 +148,7 @@
 {#snippet number(text: string, always = false)}
 	<td
 		class={[
-			'py-3 pl-3 text-right sm:pl-4 font-mono text-sm whitespace-nowrap',
+			'py-3 pl-3 text-right font-mono text-sm whitespace-nowrap sm:pl-4',
 			!always && 'hidden md:table-cell'
 		]}>{text}</td
 	>
@@ -157,7 +157,7 @@
 {#snippet numberHead(text: string, always = false, title?: string)}
 	<th
 		{title}
-		class={['pb-2 pl-3 text-right sm:pl-4 font-normal', !always && 'hidden md:table-cell']}
+		class={['pb-2 pl-3 text-right font-normal sm:pl-4', !always && 'hidden md:table-cell']}
 	>
 		{text}
 	</th>
