@@ -175,4 +175,4 @@ jobs:
               uses: Swatinem/rust-cache@v2
 
             - name: Run benchmark fixtures
-              run: cargo test --package mapf-astar --test astar_tests -- --nocapture
+              run: cargo test --package mapf-lacam -- --nocapture

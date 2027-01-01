@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "solvers/mapf-core",
-    "solvers/mapf-astar",
     "solvers/mapf-lacam",
     "solvers/mapf-optimal",
     "solvers/mapf-test-component",
