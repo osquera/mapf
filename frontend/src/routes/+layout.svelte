@@ -1,102 +1,59 @@
 <script lang="ts">
+	import '../app.css';
 	import type { Snippet } from 'svelte';
+	import { page } from '$app/state';
 
 	interface Props {
 		children: Snippet;
 	}
 
 	let { children }: Props = $props();
+
+	const links = [
+		{ href: '/leaderboard', label: 'Leaderboard' },
+		{ href: '/arena', label: 'Arena' },
+		{ href: '/docs', label: 'Docs' },
+		{ href: '/upload', label: 'Submit' },
+		{ href: '/account', label: 'Account' }
+	];
 </script>
 
 <svelte:head>
 	<title>MAPF Arena</title>
 </svelte:head>
 
-<div class="app">
-	<header>
-		<nav>
-			<a href="/">Home</a>
-			<a href="/arena">Arena</a>
-			<a href="/leaderboard">Leaderboard</a>
-			<a href="/upload">Upload Solver</a>
-			<a href="/account">Account</a>
-			<a href="/docs">Docs</a>
+<div class="flex min-h-screen flex-col">
+	<header class="border-b border-line">
+		<nav
+			class="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-4 gap-y-2 px-5 py-4 text-[0.95rem] sm:gap-x-6 sm:px-8"
+		>
+			<a
+				href="/"
+				aria-current={page.url.pathname === '/' ? 'page' : undefined}
+				class="mr-auto w-full font-semibold tracking-tight text-ink no-underline sm:w-auto"
+			>
+				MAPF Arena
+			</a>
+			{#each links as { href, label } (href)}
+				<a
+					{href}
+					aria-current={page.url.pathname === href ? 'page' : undefined}
+					class="text-muted no-underline hover:text-ink aria-[current]:text-ink aria-[current]:underline aria-[current]:decoration-accent aria-[current]:decoration-2 aria-[current]:underline-offset-8"
+				>
+					{label}
+				</a>
+			{/each}
 		</nav>
 	</header>
 
-	<main>
+	<main class="mx-auto w-full max-w-6xl flex-1 px-5 py-10 sm:px-8 sm:py-14">
 		{@render children()}
 	</main>
 
-	<footer>
-		<p>
+	<footer class="border-t border-line text-sm text-muted">
+		<p class="mx-auto max-w-6xl px-5 py-6 sm:px-8">
 			MAPF Arena &copy; 2026 &middot;
-			<a href="https://github.com/osquera/mapf">Source code</a> (AGPL-3.0)
+			<a class="text-muted" href="https://github.com/osquera/mapf">Source code</a> (AGPL-3.0)
 		</p>
 	</footer>
 </div>
-
-<style>
-	.app {
-		display: flex;
-		flex-direction: column;
-		min-height: 100vh;
-	}
-
-	header {
-		background: #1a1a2e;
-		padding: 1rem;
-	}
-
-	nav {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem 1.5rem;
-		max-width: 1200px;
-		margin: 0 auto;
-	}
-
-	nav a {
-		color: #eee;
-		text-decoration: none;
-		font-weight: 500;
-	}
-
-	nav a:hover {
-		color: #4fc3f7;
-	}
-
-	main {
-		flex: 1;
-		box-sizing: border-box;
-		padding: 2rem;
-		max-width: calc(1200px + 4rem);
-		margin: 0 auto;
-		width: 100%;
-	}
-
-	footer {
-		background: #1a1a2e;
-		color: #888;
-		padding: 1rem;
-		text-align: center;
-	}
-
-	footer a {
-		color: inherit;
-	}
-
-	:global(body) {
-		margin: 0;
-		font-family:
-			system-ui,
-			-apple-system,
-			sans-serif;
-		background: #0f0f1a;
-		color: #eee;
-	}
-
-	:global(a) {
-		color: #4fc3f7;
-	}
-</style>

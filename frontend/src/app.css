@@ -1,0 +1,82 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+@theme {
+	--font-sans: 'Inter Variable', system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+	--color-paper: #fbfaf7;
+	--color-surface: #f3f1ea;
+	--color-line: #e0ddd2;
+	--color-ink: #1c1b18;
+	--color-muted: #65625a;
+	--color-accent: #1f5c43;
+	--color-accent-strong: #143f2e;
+	--color-danger: #a32d20;
+}
+
+:root {
+	color-scheme: light dark;
+
+	/* Read by MapViewer. The agents' colours can be told apart by colour-blind people */
+	--map-free: #ffffff;
+	--map-wall: #d6d2c5;
+	--map-grid: #efede6;
+	--agent-1: #0072b2;
+	--agent-2: #d55e00;
+	--agent-3: #009e73;
+	--agent-4: #b0528a;
+	--agent-5: #ba7f00;
+	--agent-6: #3f9bd1;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--color-paper: #141412;
+		--color-surface: #1d1d1a;
+		--color-line: #35342f;
+		--color-ink: #ecebe4;
+		--color-muted: #a5a298;
+		--color-accent: #85c9a8;
+		--color-accent-strong: #aadfc5;
+		--color-danger: #f2998c;
+
+		--map-free: #1d1d1a;
+		--map-wall: #45443d;
+		--map-grid: #262622;
+		--agent-1: #3d9bd6;
+		--agent-2: #ea7a2c;
+		--agent-3: #27b88d;
+		--agent-4: #d583b0;
+		--agent-5: #e3a92f;
+		--agent-6: #8cc8ea;
+	}
+}
+
+@layer base {
+	body {
+		@apply bg-paper font-sans text-ink antialiased;
+	}
+
+	a {
+		@apply text-accent underline decoration-accent/35 underline-offset-3 hover:decoration-accent;
+	}
+
+	button:not(:disabled),
+	label:has(input[type='file']),
+	select:not(:disabled),
+	summary {
+		cursor: pointer;
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 2px;
+	}
+}
+
+/* Text fields and menus */
+@utility control {
+	@apply h-10 rounded-md border border-line bg-paper px-3 text-ink hover:border-muted disabled:opacity-50;
+}
