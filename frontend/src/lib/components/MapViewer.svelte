@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import type { Coordinate, Path } from '$lib/types';
+	import Button from './Button.svelte';
 
 	interface Props {
 		width: number;
@@ -9,9 +10,22 @@
 		cellSize?: number;
 		paths?: Path[];
 		agents?: { start: Coordinate; goal: Coordinate }[];
+		/** Play the paths back and forth from the start, unless the visitor prefers no motion */
+		loop?: boolean;
+		/** What the map shows, for screen readers */
+		label?: string;
 	}
 
-	let { width, height, tiles, cellSize = 16, paths = [], agents = [] }: Props = $props();
+	let {
+		width,
+		height,
+		tiles,
+		cellSize = 16,
+		paths = [],
+		agents = [],
+		loop = false,
+		label = 'Map'
+	}: Props = $props();
 
 	/** Browsers can't show a canvas of more than about 16,000 pixels, and it takes a lot of memory */
 	const MAX_CANVAS = 4096;
@@ -28,22 +42,39 @@
 	let animationFrame: number;
 	let lastTime: number;
 	let speed = $state(2); // steps per second
+	/** -1 while a loop plays backwards */
+	let direction = 1;
+	/** Like `currentStep`, but goes past both ends while a loop rests there */
+	let position = 0;
+	/** Changes when the visitor switches between light and dark */
+	let theme = $state(0);
 
 	const maxSteps = $derived(Math.max(0, ...paths.map((p) => p.steps.length - 1)));
 
-	const COLORS = {
-		passable: '#2a2a4a',
-		blocked: '#1a1a2e',
-		grid: '#3a3a5a',
-		start: '#4caf50',
-		goal: '#f44336',
-		path: ['#4fc3f7', '#ffb74d', '#ba68c8', '#81c784', '#ff8a65']
-	};
+	/** Seconds a loop rests at each end */
+	const REST = 1.5;
+	const AGENT_COLORS = 6;
+
+	/** Colours are defined in app.css */
+	function color(name: string) {
+		return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`);
+	}
+
+	onMount(() => {
+		const dark = matchMedia('(prefers-color-scheme: dark)');
+		const update = () => theme++;
+		dark.addEventListener('change', update);
+		if (loop) {
+			if (matchMedia('(prefers-reduced-motion: reduce)').matches) currentStep = maxSteps / 3;
+			else togglePlay();
+		}
+		return () => dark.removeEventListener('change', update);
+	});
 
 	function togglePlay() {
 		isPlaying = !isPlaying;
 		if (isPlaying) {
-			if (currentStep >= maxSteps) {
+			if (!loop && currentStep >= maxSteps) {
 				currentStep = 0;
 			}
 			lastTime = performance.now();
@@ -58,14 +89,21 @@
 		const dt = (time - lastTime) / 1000;
 		lastTime = time;
 
-		currentStep += dt * speed;
-
-		if (currentStep >= maxSteps) {
-			currentStep = maxSteps;
-			isPlaying = false;
+		if (loop) {
+			position += direction * dt * speed;
+			const rest = REST * speed;
+			if (position > maxSteps + rest) direction = -1;
+			if (position < -rest) direction = 1;
+			currentStep = Math.max(0, Math.min(position, maxSteps));
 		} else {
-			animationFrame = requestAnimationFrame(animate);
+			currentStep += dt * speed;
+			if (currentStep >= maxSteps) {
+				currentStep = maxSteps;
+				isPlaying = false;
+				return;
+			}
 		}
+		animationFrame = requestAnimationFrame(animate);
 	}
 
 	function handleSliderChange(e: Event) {
@@ -85,14 +123,15 @@
 		const ctx = image.getContext('2d');
 		if (!ctx) return image;
 
-		ctx.fillStyle = COLORS.blocked;
+		ctx.fillStyle = color('map-wall');
 		ctx.fillRect(0, 0, image.width, image.height);
-		ctx.fillStyle = COLORS.passable;
-		ctx.strokeStyle = COLORS.grid;
+		ctx.fillStyle = color('map-free');
+		ctx.strokeStyle = color('map-grid');
 		for (let y = 0; y < height; y++) {
 			for (let x = 0; x < width; x++) {
-				if (tiles[y * width + x] === 1) ctx.fillRect(x * cell, y * cell, cell, cell);
-				if (cell >= 8) ctx.strokeRect(x * cell, y * cell, cell, cell);
+				if (tiles[y * width + x] !== 1) continue;
+				ctx.fillRect(x * cell, y * cell, cell, cell);
+				if (cell >= 8) ctx.strokeRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
 			}
 		}
 		return image;
@@ -104,87 +143,58 @@
 
 		ctx.drawImage(background, 0, 0);
 
-		// Draw goals
-		agents.forEach((agent) => {
-			// Goal
-			ctx.fillStyle = COLORS.goal;
-			ctx.beginPath();
-			ctx.rect(
-				(agent.goal.x + 0.5) * cell - marker / 4,
-				(agent.goal.y + 0.5) * cell - marker / 4,
-				marker / 2,
-				marker / 2
-			);
-			ctx.fill();
+		const colors = Array.from({ length: AGENT_COLORS }, (_, i) => color(`agent-${i + 1}`));
+		const center = ({ x, y }: Coordinate): [number, number] => [(x + 0.5) * cell, (y + 0.5) * cell];
 
-			// Start (only if no paths, otherwise the agent is drawn at currentStep)
-			if (paths.length === 0) {
-				ctx.fillStyle = COLORS.start;
-				ctx.beginPath();
-				ctx.arc(
-					agent.start.x * cell + cell / 2,
-					agent.start.y * cell + cell / 2,
-					marker / 3,
-					0,
-					Math.PI * 2
-				);
-				ctx.fill();
-			}
-		});
-
-		// Draw paths (faint lines)
+		// Paths, as thin lines
+		ctx.lineWidth = Math.max(1.5, cell / 10);
+		ctx.lineJoin = 'round';
+		ctx.globalAlpha = 0.35;
 		paths.forEach((path, i) => {
-			if (path.steps.length < 2) return;
-			ctx.strokeStyle = COLORS.path[i % COLORS.path.length];
-			ctx.lineWidth = 2;
-			ctx.globalAlpha = 0.3; // Faint
+			ctx.strokeStyle = colors[i % colors.length];
 			ctx.beginPath();
-			ctx.moveTo(path.steps[0].x * cell + cell / 2, path.steps[0].y * cell + cell / 2);
-			for (let j = 1; j < path.steps.length; j++) {
-				ctx.lineTo(path.steps[j].x * cell + cell / 2, path.steps[j].y * cell + cell / 2);
-			}
+			for (const step of path.steps) ctx.lineTo(...center(step));
 			ctx.stroke();
-			ctx.globalAlpha = 1.0;
+		});
+		ctx.globalAlpha = 1;
+
+		// Goals, as rings in the colour of their agent
+		ctx.lineWidth = Math.max(1.5, marker / 10);
+		agents.forEach(({ goal }, i) => {
+			ctx.strokeStyle = colors[i % colors.length];
+			ctx.beginPath();
+			ctx.arc(...center(goal), marker * 0.36, 0, Math.PI * 2);
+			ctx.stroke();
 		});
 
-		// Draw agents at currentStep
-		if (paths.length > 0) {
-			paths.forEach((path, i) => {
-				const color = COLORS.path[i % COLORS.path.length];
+		// Agents where they are now, or at the start if there are no paths yet
+		const positions = paths.length > 0 ? paths.map(positionNow) : agents.map((a) => a.start);
+		ctx.textAlign = 'center';
+		ctx.textBaseline = 'middle';
+		ctx.font = `600 ${marker * 0.42}px 'Inter Variable', sans-serif`;
+		positions.forEach((position, i) => {
+			ctx.fillStyle = colors[i % colors.length];
+			ctx.beginPath();
+			ctx.arc(...center(position), marker * 0.36, 0, Math.PI * 2);
+			ctx.fill();
+			if (loop) return;
+			ctx.fillStyle = color('map-free');
+			ctx.fillText(String(i + 1), ...center(position));
+		});
+	}
 
-				// Interpolate position
-				const t = Math.max(0, Math.min(currentStep, path.steps.length - 1));
-				const idx = Math.floor(t);
-				const frac = t - idx;
-
-				const p1 = path.steps[idx];
-				const p2 = path.steps[Math.min(idx + 1, path.steps.length - 1)];
-
-				const x = p1.x + (p2.x - p1.x) * frac;
-				const y = p1.y + (p2.y - p1.y) * frac;
-
-				ctx.fillStyle = color;
-				ctx.beginPath();
-				ctx.arc(x * cell + cell / 2, y * cell + cell / 2, marker / 2.5, 0, Math.PI * 2);
-				ctx.fill();
-
-				// Border
-				ctx.strokeStyle = '#fff';
-				ctx.lineWidth = 1;
-				ctx.stroke();
-
-				// Agent ID
-				ctx.fillStyle = '#000';
-				ctx.font = `${marker / 2}px sans-serif`;
-				ctx.textAlign = 'center';
-				ctx.textBaseline = 'middle';
-				ctx.fillText((i + 1).toString(), x * cell + cell / 2, y * cell + cell / 2);
-			});
-		}
+	/** Position between two cells at `currentStep` */
+	function positionNow({ steps }: Path): Coordinate {
+		const t = Math.min(currentStep, steps.length - 1);
+		const from = steps[Math.floor(t)];
+		const to = steps[Math.ceil(t)];
+		const part = t % 1;
+		return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
 	}
 
 	// Before the effect that draws it
 	$effect(() => {
+		void theme;
 		background = drawTiles();
 	});
 
@@ -196,7 +206,7 @@
 
 	$effect(() => {
 		// Redraw when props or state change
-		void [tiles, cell, paths, agents, currentStep];
+		void [tiles, cell, paths, agents, currentStep, theme];
 		draw();
 	});
 
@@ -210,97 +220,47 @@
 	});
 </script>
 
-<div class="map-viewer-container">
-	<div class="canvas-wrapper">
-		<canvas bind:this={canvas} width={width * cell} height={height * cell}></canvas>
+<div class="flex flex-col gap-3">
+	<div role="img" aria-label={label} class="self-start rounded-sm border border-line">
+		<canvas bind:this={canvas} width={width * cell} height={height * cell} class="h-auto max-w-full"
+		></canvas>
 	</div>
 
-	{#if paths.length > 0}
-		<div class="controls">
-			<button class="play-btn" onclick={togglePlay}>
-				{isPlaying ? '⏸️' : '▶️'}
+	{#if loop}
+		<div>
+			<button
+				type="button"
+				onclick={togglePlay}
+				class="text-sm text-muted underline decoration-line underline-offset-3 hover:text-ink"
+			>
+				{isPlaying ? 'Pause' : 'Play'}
 			</button>
-
+		</div>
+	{:else if paths.length > 0}
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+			<Button onclick={togglePlay}>{isPlaying ? 'Pause' : 'Play'}</Button>
 			<input
 				type="range"
+				aria-label="Timestep"
+				class="min-w-32 flex-1 accent-accent"
 				min="0"
 				max={maxSteps}
 				step="0.01"
 				value={currentStep}
 				oninput={handleSliderChange}
 			/>
-
-			<span class="step-counter">
-				{Math.floor(currentStep)} / {maxSteps}
-			</span>
-
-			<label class="speed-control">
-				Speed:
-				<input type="number" bind:value={speed} min="0.1" max="10" step="0.1" />
+			<span class="font-mono">{Math.floor(currentStep)} / {maxSteps}</span>
+			<label class="flex items-center gap-2">
+				Steps per second
+				<input
+					type="number"
+					class="control w-20"
+					bind:value={speed}
+					min="0.1"
+					max="50"
+					step="0.1"
+				/>
 			</label>
 		</div>
 	{/if}
 </div>
-
-<style>
-	.map-viewer-container {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.canvas-wrapper {
-		display: inline-block;
-		border: 2px solid #3a3a5a;
-		border-radius: 4px;
-		overflow: hidden;
-		background: #1a1a2e;
-	}
-
-	canvas {
-		display: block;
-	}
-
-	.controls {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		background: #2a2a4a;
-		padding: 0.5rem;
-		border-radius: 4px;
-		color: #eee;
-	}
-
-	.play-btn {
-		background: none;
-		border: none;
-		cursor: pointer;
-		font-size: 1.2rem;
-		padding: 0;
-	}
-
-	input[type='range'] {
-		flex: 1;
-	}
-
-	.step-counter {
-		font-family: monospace;
-		min-width: 4ch;
-	}
-
-	.speed-control {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-size: 0.8rem;
-	}
-
-	.speed-control input {
-		width: 3rem;
-		background: #1a1a2e;
-		border: 1px solid #3a3a5a;
-		color: #eee;
-		padding: 0.2rem;
-		border-radius: 2px;
-	}
-</style>
