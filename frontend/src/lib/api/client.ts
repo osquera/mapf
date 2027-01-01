@@ -426,7 +426,6 @@ export class BackendClient {
 	}
 }
 
-// Singleton instance with environment-based URL
-export const backendClient = new BackendClient(
-	import.meta.env.VITE_BACKEND_URL || 'http://localhost:3000'
-);
+export const BACKEND_URL: string = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3000';
+
+export const backendClient = new BackendClient(BACKEND_URL);

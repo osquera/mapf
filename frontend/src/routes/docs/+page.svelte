@@ -1,47 +1,41 @@
-<script>
-	// Simple docs page
+<script lang="ts">
+	import { BACKEND_URL } from '$lib/api';
+
+	const SECTIONS = [
+		{ id: 'solver', title: 'Interface' },
+		{ id: 'map', title: 'Map and agents' },
+		{ id: 'paths', title: 'Paths' },
+		{ id: 'limits', title: 'Limits' },
+		{ id: 'score', title: 'Score' },
+		{ id: 'build', title: 'Build a solver' },
+		{ id: 'scripts', title: 'Submit from a script' }
+	];
 </script>
 
-<div class="docs-container">
-	<h1>Documentation & Roadmap</h1>
+<svelte:head>
+	<title>Docs · mapf.dev</title>
+</svelte:head>
 
-	<section>
-		<h2>Workflows & Architecture</h2>
-		<p>
-			mapf.dev is built using <strong>SvelteKit</strong> (frontend) and <strong>Rust</strong>
-			(solvers), orchestrated by a <code>Taskfile.yaml</code> in the root.
-		</p>
+{#snippet heading(id: string)}
+	<h2 {id}>{SECTIONS.find((section) => section.id === id)?.title}</h2>
+{/snippet}
 
-		<h3>Key Commands</h3>
-		<ul>
-			<li><code>task dev</code>: Starts the frontend development server.</li>
-			<li>
-				<code>task test</code>: Runs all tests (Rust unit tests, Frontend unit tests, and E2E
-				tests).
-			</li>
-			<li>
-				<code>task build:wasm</code>: Compiles the built-in Rust solver (`mapf-lacam`) to WASM.
-			</li>
-			<li><code>task build:test-component</code>: Compiles the example Component Model solver.</li>
+<h1 class="text-3xl font-semibold tracking-tight">Docs</h1>
+<p class="mt-3 max-w-2xl text-muted">
+	What a solver gets, what it has to return, and how it is scored.
+</p>
+
+<div class="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[11rem_minmax(0,42rem)] lg:gap-16">
+	<nav aria-label="On this page" class="lg:sticky lg:top-8 lg:self-start">
+		<ul class="flex flex-wrap gap-x-5 gap-y-2 text-sm lg:flex-col">
+			{#each SECTIONS as { id, title } (id)}
+				<li><a href="#{id}">{title}</a></li>
+			{/each}
 		</ul>
+	</nav>
 
-		<h3>Architecture</h3>
-		<p>There are two kinds of solvers:</p>
-		<ol>
-			<li>
-				<strong>Built-in Solver (wasm-bindgen)</strong>: The reference A* implementation runs in the
-				browser using wasm-bindgen.
-			</li>
-			<li>
-				<strong>Custom Solvers (Component Model)</strong>: User-uploaded WASM Components (.wasm
-				files) are verified on the backend server using Wasmtime. Custom solvers cannot run in the
-				browser on Cloudflare Pages.
-			</li>
-		</ol>
-	</section>
-
-	<section id="solver">
-		<h2>Solver Contract</h2>
+	<article>
+		{@render heading('solver')}
 		<p>
 			A solver is a <strong>WebAssembly component</strong> that implements
 			<a href="https://github.com/osquera/mapf/blob/main/solvers/wit/mapf-solver.wit"
@@ -56,7 +50,7 @@
     goals: list&lt;coordinate&gt;     // In the same order
 ) -> result&lt;list&lt;path&gt;, string&gt;;  // One path per agent, or an error message</pre>
 
-		<h3>Map and agents</h3>
+		{@render heading('map')}
 		<ul>
 			<li>
 				<code>x</code> counts from the left and <code>y</code> from the top, both from 0. Cell
@@ -69,7 +63,7 @@
 			</li>
 		</ul>
 
-		<h3>Paths</h3>
+		{@render heading('paths')}
 		<ul>
 			<li>Return exactly one path per agent, in the same order as <code>starts</code>.</li>
 			<li>
@@ -91,7 +85,7 @@
 		</ul>
 		<p>Breaking any of these rules means the level isn't solved.</p>
 
-		<h3>Limits</h3>
+		{@render heading('limits')}
 		<ul>
 			<li>
 				Per level: 10 billion instructions, 512 MB of memory, and 30 seconds including the time to
@@ -121,7 +115,7 @@
 			solver here isn't necessarily the best one known.
 		</p>
 
-		<h3>Score</h3>
+		{@render heading('score')}
 		<p>
 			Each solved level gives up to 100 points: 50 for cost, 20 if the cost is the lowest possible,
 			and 30 for using few instructions. On some hard levels, nobody knows the lowest possible cost.
@@ -129,10 +123,8 @@
 			count as 100, unless a solution reaches it. Cost is the sum over all agents of the timestep at
 			which they reach their goal for good, including time spent waiting.
 		</p>
-	</section>
 
-	<section>
-		<h2>How to Build a Solver</h2>
+		{@render heading('build')}
 		<ol>
 			<li>
 				<strong>Get the starter projects</strong> for Rust and C++:
@@ -157,119 +149,88 @@ cargo build --release --target wasm32-wasip2</pre>
 			</li>
 		</ol>
 		<p>Other languages that can build WebAssembly components work too.</p>
-	</section>
 
-	<section class="todo-section">
-		<h2>Roadmap & Missing Features</h2>
-		<div class="todo-list">
-			<div class="todo-item done">
-				<input type="checkbox" checked disabled />
-				<span>Map & Scenario Selection (MovingAI format)</span>
-			</div>
-			<div class="todo-item done">
-				<input type="checkbox" checked disabled />
-				<span>Browser-based WASM Runner (Web Workers)</span>
-			</div>
-			<div class="todo-item done">
-				<input type="checkbox" checked disabled />
-				<span>Backend Server Verification with Wasmtime</span>
-			</div>
-			<div class="todo-item">
-				<input type="checkbox" disabled />
-				<span
-					><strong>Backend Algorithm Support</strong>: Frontend sends `algorithm`/`heuristic`
-					options, but Rust solvers currently ignore them.</span
-				>
-			</div>
-			<div class="todo-item">
-				<input type="checkbox" disabled />
-				<span
-					><strong>Large Map Optimization</strong>: Move map parsing (JS) to a worker thread to
-					prevent UI freeze on large maps.</span
-				>
-			</div>
-			<div class="todo-item done">
-				<input type="checkbox" checked disabled />
-				<span>Leaderboard & Solver Submission</span>
-			</div>
-		</div>
-	</section>
+		{@render heading('scripts')}
+		<p>
+			Create an API key on your <a href="/account">account page</a>, and send the solver with it:
+		</p>
+		<pre>curl {BACKEND_URL}/api/submit \
+    -H "Authorization: Bearer $API_KEY" \
+    -F 'request=&#123;"solver_name": "My solver", "suite": "all"&#125;' \
+    -F wasm=@my_solver.wasm</pre>
+		<p>
+			The answer contains a <code>submission_id</code>. Its progress and results are at
+			<code>/api/submissions/&lt;submission_id&gt;</code>.
+		</p>
+	</article>
 </div>
 
 <style>
-	.docs-container {
-		max-width: 800px;
-		margin: 0 auto;
-		padding: 2rem;
-		color: #e0e0e0;
+	article {
+		line-height: 1.65;
 	}
 
-	h1,
-	h2,
-	h3 {
-		color: #fff;
-	}
-
-	h1 {
-		margin-bottom: 2rem;
-		border-bottom: 1px solid #333;
-		padding-bottom: 1rem;
-	}
 	h2 {
-		margin-top: 2rem;
-		color: #64ffda;
+		margin: 3.5rem 0 1rem;
+		padding-bottom: 0.5rem;
+		border-bottom: 1px solid var(--color-ink);
+		font-size: 1.25rem;
+		font-weight: 600;
+		letter-spacing: -0.025em;
+		scroll-margin-top: 1rem;
 	}
 
-	section {
-		background: #1e1e2f;
-		padding: 1.5rem;
-		border-radius: 8px;
-		margin-bottom: 2rem;
+	h2:first-child {
+		margin-top: 0;
 	}
 
-	ul,
+	h3 {
+		margin: 2rem 0 0.5rem;
+		font-weight: 600;
+	}
+
+	p,
+	pre,
+	article ul,
 	ol {
-		margin-left: 1.5rem;
-		line-height: 1.6;
+		margin-bottom: 1rem;
 	}
 
-	code {
-		background: #2a2a40;
-		padding: 0.2rem 0.4rem;
-		border-radius: 4px;
-		font-family: 'Fira Code', monospace;
-		color: #ff79c6;
+	article ul,
+	ol {
+		padding-left: 1.25rem;
+	}
+
+	article ul {
+		list-style: disc;
+	}
+
+	ol {
+		list-style: decimal;
+	}
+
+	article li {
+		margin-bottom: 0.5rem;
+	}
+
+	li::marker {
+		color: var(--color-muted);
+	}
+
+	code,
+	pre {
+		font-family: var(--font-mono);
+		font-size: 0.85em;
+		/* Show -> and -- as they are typed */
+		font-variant-ligatures: none;
 	}
 
 	pre {
-		background: #111;
-		padding: 1rem;
-		border-radius: 6px;
 		overflow-x: auto;
-	}
-
-	.todo-list {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.todo-item {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.8rem;
-		background: #252538;
-		padding: 0.8rem;
-		border-radius: 4px;
-	}
-
-	.todo-item.done {
-		opacity: 0.6;
-		text-decoration: line-through;
-	}
-
-	.todo-item input {
-		margin-top: 0.3rem;
-		accent-color: #64ffda;
+		margin-top: 0.75rem;
+		padding: 0.875rem 1rem;
+		border: 1px solid var(--color-line);
+		border-radius: 0.375rem;
+		background: var(--color-surface);
 	}
 </style>

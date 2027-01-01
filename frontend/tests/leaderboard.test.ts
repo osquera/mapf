@@ -223,5 +223,5 @@ test('pages explain when the backend is unavailable', async ({ page }) => {
 	await page.goto('/leaderboard');
 	await expect(page.getByRole('alert')).toContainText('Failed to load the leaderboard');
 	await page.goto('/upload');
-	await expect(page.locator('.error')).toContainText('backend is not available');
+	await expect(page.getByRole('alert')).toContainText('could not be reached');
 });

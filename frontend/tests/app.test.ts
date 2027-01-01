@@ -50,15 +50,17 @@ test.describe('Home page', () => {
 });
 
 test.describe('Upload page', () => {
-	test('shows upload form', async ({ page }) => {
+	test('shows the steps', async ({ page }) => {
 		await page.goto('/upload');
-		await expect(page.locator('h1')).toContainText('Upload Solver');
-		await expect(page.locator('input[type="file"]')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Submit a solver');
+		await expect(page.getByRole('heading', { level: 2 })).toHaveCount(3);
+		await expect(page.getByLabel('Solver (.wasm)')).toBeVisible();
 	});
 
-	test('shows requirements', async ({ page }) => {
+	test('links to the rules', async ({ page }) => {
 		await page.goto('/upload');
-		await expect(page.locator('text=Solver Requirements')).toBeVisible();
+		await page.getByRole('link', { name: 'the rules' }).click();
+		await expect(page.getByRole('heading', { name: 'Paths' })).toBeInViewport();
 	});
 });
 
