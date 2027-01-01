@@ -1,81 +1,66 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { backendClient, type SuiteEntry } from '$lib/api';
 	import MapViewer from '$lib/components/MapViewer.svelte';
+	import { demo } from '$lib/demo';
+
+	let best: SuiteEntry[] = $state([]);
+
+	onMount(async () => {
+		try {
+			const { ranked } = await backendClient.getVersions();
+			best = (await backendClient.getLeaderboard(ranked, 'all', 'score')).entries.slice(0, 5);
+		} catch (e) {
+			// The page is useful without them
+			console.warn('Failed to load the best solvers', e);
+		}
+	});
 </script>
 
-<section class="hero">
-	<h1>🗺️ MAPF Arena</h1>
-	<p>Multi-Agent Path Finding benchmarks and leaderboard</p>
-</section>
-
-<section class="features">
-	<div class="card">
-		<h2>🚀 Upload Solvers</h2>
-		<p>Upload your WASM solver and benchmark it against standard maps.</p>
-		<a href="/upload">Get Started →</a>
+<div class="grid items-center gap-12 lg:grid-cols-[1fr_30rem] lg:gap-16">
+	<div>
+		<h1 class="text-3xl leading-tight font-semibold tracking-tight sm:text-5xl">
+			Many agents, one map, no collisions
+		</h1>
+		<p class="mt-6 max-w-xl text-lg text-muted">
+			MAPF Arena is an open benchmark for multi-agent path finding. Every solver runs on the same
+			public levels, and earns points for short paths, optimal solutions and speed.
+		</p>
+		<div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
+			<a
+				href="/upload"
+				class="inline-flex h-11 items-center rounded-md bg-accent px-5 font-medium text-paper no-underline transition-colors hover:bg-accent-strong"
+			>
+				Submit a solver
+			</a>
+			<a href="/docs">Read the rules</a>
+		</div>
 	</div>
 
-	<div class="card">
-		<h2>🎮 Try the Arena</h2>
-		<p>Test solvers in your browser with instant visualization.</p>
-		<a href="/arena">Open Arena →</a>
-	</div>
+	<figure>
+		<MapViewer {...demo} cellSize={32} loop label="26 agents moving between rooms" />
+		<figcaption class="mt-1 text-sm text-muted">
+			26 agents on a 32 × 32 map, with their goals as rings. No plan gets them all to their goals at
+			a lower total cost.
+		</figcaption>
+	</figure>
+</div>
 
-	<div class="card">
-		<h2>🏆 Leaderboard</h2>
-		<p>See how your solver ranks against the competition.</p>
-		<a href="/leaderboard">View Rankings →</a>
-	</div>
-</section>
-
-<section class="demo">
-	<h2>Sample Map</h2>
-	<MapViewer width={16} height={16} tiles={new Uint8Array(256).fill(1)} />
-</section>
-
-<style>
-	.hero {
-		text-align: center;
-		padding: 3rem 0;
-	}
-
-	.hero h1 {
-		font-size: 3rem;
-		margin-bottom: 0.5rem;
-	}
-
-	.hero p {
-		color: #888;
-		font-size: 1.25rem;
-	}
-
-	.features {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 1.5rem;
-		margin: 2rem 0;
-	}
-
-	.card {
-		background: #1a1a2e;
-		border-radius: 8px;
-		padding: 1.5rem;
-	}
-
-	.card h2 {
-		margin-top: 0;
-		font-size: 1.25rem;
-	}
-
-	.card p {
-		color: #aaa;
-		margin-bottom: 1rem;
-	}
-
-	.demo {
-		margin-top: 2rem;
-	}
-
-	.demo h2 {
-		margin-bottom: 1rem;
-	}
-</style>
+{#if best.length > 0}
+	<section class="mt-20">
+		<div class="flex items-baseline justify-between border-b border-ink pb-2">
+			<h2 class="text-xl font-semibold tracking-tight">Best solvers</h2>
+			<a href="/leaderboard" class="text-sm">Full leaderboard</a>
+		</div>
+		<ol class="divide-y divide-line">
+			{#each best as entry, i}
+				<li class="flex items-baseline gap-4 py-3">
+					<span class="w-6 font-mono text-sm text-muted">{i + 1}</span>
+					<span class="font-medium">{entry.solver_name}</span>
+					<span class="text-sm text-muted">{entry.username}</span>
+					<span class="ml-auto font-mono text-sm font-semibold">{entry.score.toFixed(1)}</span>
+				</li>
+			{/each}
+		</ol>
+	</section>
+{/if}

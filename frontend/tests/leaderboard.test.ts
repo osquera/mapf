@@ -74,12 +74,11 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await page.goto('/leaderboard');
 	const cells = page.locator('tbody td');
 	await expect(cells).toHaveText([
-		'#1',
-		'all-score',
-		/^ann\s+GitHub: octocat\s+0000-0001$/,
+		'1',
+		/^all-score\s+ann\s+GitHub: octocat\s+0000-0001\s*$/,
 		'Conflict-based search',
 		'71.2',
-		'2 / 3',
+		'2/3',
 		'1',
 		'66.7',
 		'50.0'
@@ -104,9 +103,9 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	]);
 
 	await page.getByLabel('Level').selectOption({ label: 'maze-32-32-2-even-1' });
-	await expect(cells).toHaveText(['#1', 'level-2', 'bob', '–', '71.2', '12 ✓', '9', '5']);
+	await expect(cells).toHaveText(['1', /^level-2\s+bob\s*$/, '–', '71.2', '12 ✓', '9', '5']);
 	await page.getByLabel('Agents').selectOption('10');
-	await expect(cells).toHaveText(['#1', 'level-10', 'bob', '–', '71.2', '12', '9', '5']);
+	await expect(cells).toHaveText(['1', /^level-10\s+bob\s*$/, '–', '71.2', '12', '9', '5']);
 });
 
 test('leaderboard shows other versions and solvers from earlier ones', async ({ page }) => {
@@ -128,14 +127,13 @@ test('leaderboard shows other versions and solvers from earlier ones', async ({ 
 	const earlier = page.getByTestId('earlier');
 	await expect(ranking).toContainText('v2-all');
 	await expect(earlier.locator('tbody td')).toHaveText([
-		'old',
-		'bob',
+		/^old\s+bob\s*$/,
 		'–',
-		'#34 in version 1',
+		'34 in version 1',
 		'71.2',
-		'2 / 2'
+		'2/2'
 	]);
-	await expect(page.locator('.hint').first()).toContainText('Version 3 of the levels is being run');
+	await expect(page.getByText('Version 3 of the levels is being run')).toBeVisible();
 
 	await page.getByLabel('Maps').selectOption('maze');
 	await expect(ranking).toContainText('v2-maze');
@@ -222,7 +220,7 @@ test('upload page says when a solver is held for review', async ({ page }) => {
 test('pages explain when the backend is unavailable', async ({ page }) => {
 	await mockBackend(page, {});
 	await page.goto('/leaderboard');
-	await expect(page.locator('.error')).toContainText('Failed to load the leaderboard');
+	await expect(page.getByRole('alert')).toContainText('Failed to load the leaderboard');
 	await page.goto('/upload');
 	await expect(page.locator('.error')).toContainText('backend is not available');
 });

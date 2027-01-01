@@ -11,6 +11,8 @@
 		type Versions
 	} from '$lib/api';
 	import AccountLink from '$lib/components/AccountLink.svelte';
+	import Field from '$lib/components/Field.svelte';
+	import Notice from '$lib/components/Notice.svelte';
 	import { mapPapers, suiteLabel } from '$lib/suites';
 
 	let versions = $state<Versions | null>(null);
@@ -101,21 +103,24 @@
 	const scenarioLabel = (id: string) => id.replace(/^.*\//, '').replace(/\.scen$/, '');
 </script>
 
-{#snippet authorCell(entry: LevelEntry | SuiteEntry)}
-	<td>
-		{entry.username}
-		{#if entry.github || entry.orcid}
-			<div class="links">
-				{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
-				{#if entry.orcid}<AccountLink provider="orcid" handle={entry.orcid} />{/if}
-			</div>
-		{/if}
+<svelte:head>
+	<title>Leaderboard · MAPF Arena</title>
+</svelte:head>
+
+{#snippet solverCell(entry: LevelEntry | SuiteEntry)}
+	<td class="py-3 pr-4">
+		<div class="font-medium">{entry.solver_name}</div>
+		<div class="flex flex-wrap gap-x-3 text-sm text-muted">
+			<span>{entry.username}</span>
+			{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
+			{#if entry.orcid}<AccountLink provider="orcid" handle={entry.orcid} />{/if}
+		</div>
 	</td>
 {/snippet}
 
 {#snippet methodCell(id: string | null)}
 	{@const method = methods.find((m) => m.id === id)}
-	<td>
+	<td class="hidden py-3 pr-4 text-sm md:table-cell">
 		{#if method}
 			{@const { title, authors, year, url } = method.paper}
 			<a href={url} target="_blank" rel="noopener" title="{title}, {authors}, {year}"
@@ -127,57 +132,35 @@
 	</td>
 {/snippet}
 
-<h1>🏆 Leaderboard</h1>
+{#snippet scoreCell(score: number)}
+	<td class="py-3 pl-3 text-right sm:pl-4 font-mono text-sm font-semibold">
+		{score.toFixed(1)}
+		<div class="mt-1.5 ml-auto h-0.5 w-12 sm:w-16 bg-line" aria-hidden="true">
+			<div class="h-full bg-accent" style:width="{score}%"></div>
+		</div>
+	</td>
+{/snippet}
 
-<div class="controls">
-	{#if versions && versions.versions.length > 1}
-		<label>
-			Version
-			<select bind:value={version} onchange={() => handleVersionChange().catch(showError)}>
-				{#each versions.versions.toReversed() as v}
-					<option value={v}>{versionLabel(v)}</option>
-				{/each}
-			</select>
-		</label>
-	{/if}
-	<label>
-		Maps
-		<select bind:value={suiteName} onchange={handleSuiteChange}>
-			{#each suites.length > 0 ? suites.map((s) => s.name) : ['all'] as name}
-				<option value={name}>{suiteLabel(name)}</option>
-			{/each}
-		</select>
-	</label>
-	<label>
-		Level
-		<select bind:value={scenarioId} onchange={handleScenarioChange}>
-			<option value="">Overall</option>
-			{#each ladders as l}
-				<option value={l.scenario_id}>{scenarioLabel(l.scenario_id)}</option>
-			{/each}
-		</select>
-	</label>
-	{#if ladder}
-		<label>
-			Agents
-			<select bind:value={numAgents} onchange={load}>
-				{#each ladder.agent_counts as n}
-					<option value={n}>{n}</option>
-				{/each}
-			</select>
-		</label>
-	{/if}
-	<label>
-		Rank by
-		<select bind:value={sort} onchange={load}>
-			<option value="score">Score</option>
-			<option value="cost">Lowest cost</option>
-			<option value="speed">Fewest instructions</option>
-		</select>
-	</label>
-</div>
+{#snippet number(text: string, always = false)}
+	<td
+		class={[
+			'py-3 pl-3 text-right sm:pl-4 font-mono text-sm whitespace-nowrap',
+			!always && 'hidden md:table-cell'
+		]}>{text}</td
+	>
+{/snippet}
 
-<p class="hint">
+{#snippet numberHead(text: string, always = false, title?: string)}
+	<th
+		{title}
+		class={['pb-2 pl-3 text-right sm:pl-4 font-normal', !always && 'hidden md:table-cell']}
+	>
+		{text}
+	</th>
+{/snippet}
+
+<h1 class="text-3xl font-semibold tracking-tight">Leaderboard</h1>
+<p class="mt-3 max-w-2xl text-muted">
 	{#if ladder}
 		Cost is the sum of all agents' arrival times. A ✓ means it is proven to be the lowest possible.
 	{:else}
@@ -185,193 +168,162 @@
 		instructions. Unsolved levels give 0, and the score is the average.
 		<a href="/docs#solver">Read more</a>
 	{/if}
-	{#if versions && versions.open > versions.ranked}
-		Version {versions.open} of the levels is being run now, and will be ranked when it is done.
+</p>
+
+<div class="mt-8 grid grid-cols-2 gap-4 sm:flex sm:flex-wrap">
+	{#if versions && versions.versions.length > 1}
+		<Field label="Version">
+			<select
+				class="control"
+				bind:value={version}
+				onchange={() => handleVersionChange().catch(showError)}
+			>
+				{#each versions.versions.toReversed() as v}
+					<option value={v}>{versionLabel(v)}</option>
+				{/each}
+			</select>
+		</Field>
 	{/if}
-</p>
-<p class="hint" data-testid="map-papers">
-	Maps:
-	{#each mapPapers(suiteName) as paper, i}
-		{i > 0 ? ' · ' : ''}<a href={paper.url} target="_blank" rel="noopener">{paper.title}</a>,
-		{paper.authors}, {paper.year}
-	{/each}
-</p>
-
-{#if error}
-	<p class="error">{error}</p>
-{/if}
-
-<div class="scroll">
-	<table data-testid="ranking">
-		<thead>
-			<tr>
-				<th>Rank</th>
-				<th>Solver</th>
-				<th>Author</th>
-				<th>Method</th>
-				<th>Score</th>
-				{#if ladder}
-					<th>Cost</th>
-					<th>Makespan</th>
-					<th>Instructions</th>
-				{:else}
-					<th>Solved</th>
-					<th title="Solved with a cost that is proven to be the lowest possible">Proven optimal</th
-					>
-					<th>Cost score</th>
-					<th>Speed score</th>
-				{/if}
-			</tr>
-		</thead>
-		<tbody>
-			{#if ladder}
-				{#each levelEntries as entry, i}
-					<tr>
-						<td class="rank">#{i + 1}</td>
-						<td class="solver">{entry.solver_name}</td>
-						{@render authorCell(entry)}
-						{@render methodCell(entry.method)}
-						<td>{entry.score.toFixed(1)}</td>
-						<td>{entry.cost.toLocaleString()}{entry.optimal ? ' ✓' : ''}</td>
-						<td>{entry.makespan.toLocaleString()}</td>
-						<td>{entry.instruction_count.toLocaleString()}</td>
-					</tr>
+	<Field label="Maps">
+		<select class="control" bind:value={suiteName} onchange={handleSuiteChange}>
+			{#each suites.length > 0 ? suites.map((s) => s.name) : ['all'] as name}
+				<option value={name}>{suiteLabel(name)}</option>
+			{/each}
+		</select>
+	</Field>
+	<Field label="Level">
+		<select class="control" bind:value={scenarioId} onchange={handleScenarioChange}>
+			<option value="">Overall</option>
+			{#each ladders as l}
+				<option value={l.scenario_id}>{scenarioLabel(l.scenario_id)}</option>
+			{/each}
+		</select>
+	</Field>
+	{#if ladder}
+		<Field label="Agents">
+			<select class="control" bind:value={numAgents} onchange={load}>
+				{#each ladder.agent_counts as n}
+					<option value={n}>{n}</option>
 				{/each}
-			{:else if overall}
-				{#each overall.entries as entry, i}
-					<tr>
-						<td class="rank">#{i + 1}</td>
-						<td class="solver">{entry.solver_name}</td>
-						{@render authorCell(entry)}
-						{@render methodCell(entry.method)}
-						<td>{entry.score.toFixed(1)}</td>
-						<td>{entry.solved} / {overall.levels}</td>
-						<td>{entry.optimal}</td>
-						<td>{entry.cost_score.toFixed(1)}</td>
-						<td>{entry.speed_score.toFixed(1)}</td>
-					</tr>
-				{/each}
-			{/if}
-			{#if !error && entryCount === 0}
-				<tr>
-					<td colspan="9">
-						{#if loading}
-							Loading...
-						{:else}
-							No results yet. <a href="/upload">Submit a solver</a>
-						{/if}
-					</td>
-				</tr>
-			{/if}
-		</tbody>
-	</table>
+			</select>
+		</Field>
+	{/if}
+	<Field label="Rank by">
+		<select class="control" bind:value={sort} onchange={load}>
+			<option value="score">Score</option>
+			<option value="cost">Lowest cost</option>
+			<option value="speed">Fewest instructions</option>
+		</select>
+	</Field>
 </div>
 
+{#if versions && versions.open > versions.ranked}
+	<p class="mt-4 text-sm text-muted">
+		Version {versions.open} of the levels is being run now, and will be ranked when it is done.
+	</p>
+{/if}
+
+{#if error}
+	<div class="mt-8"><Notice error>{error}</Notice></div>
+{/if}
+
+<table class="mt-8 w-full border-collapse" data-testid="ranking">
+	<thead class="border-b border-ink text-sm text-muted">
+		<tr>
+			<th class="w-8 pb-2 text-left font-normal sm:w-12"><span class="sr-only">Rank</span></th>
+			<th class="pb-2 text-left font-normal">Solver</th>
+			<th class="hidden pb-2 text-left font-normal md:table-cell">Method</th>
+			{@render numberHead('Score', true)}
+			{#if ladder}
+				{@render numberHead('Cost', true)}
+				{@render numberHead('Makespan')}
+				{@render numberHead('Instructions')}
+			{:else}
+				{@render numberHead('Solved', true)}
+				{@render numberHead(
+					'Optimal',
+					false,
+					'Solved with a cost that is proven to be the lowest possible'
+				)}
+				{@render numberHead('Cost score')}
+				{@render numberHead('Speed score')}
+			{/if}
+		</tr>
+	</thead>
+	<tbody class={['divide-y divide-line transition-opacity', loading && 'opacity-50']}>
+		{#if ladder}
+			{#each levelEntries as entry, i}
+				<tr>
+					<td class="py-3 pr-3 font-mono text-sm text-muted">{i + 1}</td>
+					{@render solverCell(entry)}
+					{@render methodCell(entry.method)}
+					{@render scoreCell(entry.score)}
+					{@render number(`${entry.cost.toLocaleString()}${entry.optimal ? ' ✓' : ''}`, true)}
+					{@render number(entry.makespan.toLocaleString())}
+					{@render number(entry.instruction_count.toLocaleString())}
+				</tr>
+			{/each}
+		{:else if overall}
+			{#each overall.entries as entry, i}
+				<tr>
+					<td class="py-3 pr-3 font-mono text-sm text-muted">{i + 1}</td>
+					{@render solverCell(entry)}
+					{@render methodCell(entry.method)}
+					{@render scoreCell(entry.score)}
+					{@render number(`${entry.solved}/${overall.levels}`, true)}
+					{@render number(String(entry.optimal))}
+					{@render number(entry.cost_score.toFixed(1))}
+					{@render number(entry.speed_score.toFixed(1))}
+				</tr>
+			{/each}
+		{/if}
+		{#if !error && entryCount === 0}
+			<tr>
+				<td colspan="8" class="py-10 text-center text-muted">
+					{#if loading}
+						Loading...
+					{:else}
+						No results yet. <a href="/upload">Submit a solver</a>
+					{/if}
+				</td>
+			</tr>
+		{/if}
+	</tbody>
+</table>
+
 {#if !ladder && overall && overall.earlier.length > 0}
-	<h2>Not run on these levels</h2>
-	<p class="hint">
+	<h2 class="mt-14 text-xl font-semibold tracking-tight">Not run on these levels</h2>
+	<p class="mt-2 max-w-2xl text-muted">
 		These solvers were ranked on earlier versions of the levels, so their scores can't be compared
 		with the ones above. Submit a solver again under the same name to have it ranked.
 	</p>
-	<div class="scroll">
-		<table data-testid="earlier">
-			<thead>
+	<table class="mt-6 w-full border-collapse" data-testid="earlier">
+		<thead class="border-b border-ink text-sm text-muted">
+			<tr>
+				<th class="pb-2 text-left font-normal">Solver</th>
+				<th class="hidden pb-2 text-left font-normal md:table-cell">Method</th>
+				{@render numberHead('Last ranked', true)}
+				{@render numberHead('Score then', true)}
+				{@render numberHead('Solved then')}
+			</tr>
+		</thead>
+		<tbody class="divide-y divide-line">
+			{#each overall.earlier as entry}
 				<tr>
-					<th>Solver</th>
-					<th>Author</th>
-					<th>Method</th>
-					<th>Last ranked</th>
-					<th>Score then</th>
-					<th>Solved then</th>
+					{@render solverCell(entry)}
+					{@render methodCell(entry.method)}
+					{@render number(`${entry.rank} in version ${entry.version}`, true)}
+					{@render number(entry.score.toFixed(1), true)}
+					{@render number(`${entry.solved}/${entry.levels}`)}
 				</tr>
-			</thead>
-			<tbody>
-				{#each overall.earlier as entry}
-					<tr>
-						<td class="solver">{entry.solver_name}</td>
-						{@render authorCell(entry)}
-						{@render methodCell(entry.method)}
-						<td>#{entry.rank} in version {entry.version}</td>
-						<td>{entry.score.toFixed(1)}</td>
-						<td>{entry.solved} / {entry.levels}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
+			{/each}
+		</tbody>
+	</table>
 {/if}
 
-<style>
-	.controls {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 1rem;
-	}
-
-	select {
-		display: block;
-		margin-top: 0.25rem;
-		background: #2a2a4a;
-		border: 1px solid #3a3a5a;
-		border-radius: 4px;
-		padding: 0.5rem;
-		color: #eee;
-		font: inherit;
-	}
-
-	.hint {
-		color: #888;
-		font-size: 0.9rem;
-	}
-
-	.error {
-		color: #f44336;
-	}
-
-	.scroll {
-		overflow-x: auto;
-	}
-
-	h2 {
-		margin-top: 2.5rem;
-		font-size: 1.1rem;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		margin-top: 1.5rem;
-	}
-
-	th,
-	td {
-		padding: 0.75rem 1rem;
-		text-align: left;
-		border-bottom: 1px solid #3a3a5a;
-	}
-
-	th {
-		background: #1a1a2e;
-		color: #4fc3f7;
-		font-weight: 600;
-	}
-
-	tr:hover {
-		background: #1a1a2e;
-	}
-
-	.rank {
-		color: #ffb74d;
-		font-weight: bold;
-	}
-
-	.links {
-		display: grid;
-		width: min-content;
-		font-size: 0.8rem;
-	}
-
-	.solver {
-		color: #4fc3f7;
-	}
-</style>
+<p class="mt-14 max-w-2xl text-sm text-muted" data-testid="map-papers">
+	Maps from
+	{#each mapPapers(suiteName) as paper, i}
+		{i > 0 ? ' and ' : ''}<a href={paper.url} target="_blank" rel="noopener">{paper.title}</a>
+		({paper.authors}, {paper.year}){/each}.
+</p>
