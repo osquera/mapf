@@ -34,6 +34,9 @@ const MAX_AGENT_STEPS: usize = 100_000_000;
 /// Larger solutions are scored but not sent back to the client.
 const MAX_RETURNED_STEPS: usize = 500_000;
 
+/// The same for the best solutions, which are stored as one character per step.
+const MAX_STORED_STEPS: usize = 2_000_000;
+
 pub async fn run(config: Config, db: Database) -> anyhow::Result<()> {
     runner::wait_until_ready(&config).await;
     tracing::info!("Worker started");
@@ -272,6 +275,9 @@ pub async fn climb(
             reachable: false,
         });
         let best = bounds::find(&ladder.scenario_id, num_agents).or(simple);
+        let moves = (response.solution.as_ref())
+            .filter(|solution| response.valid && solution.step_count() <= MAX_STORED_STEPS)
+            .map(|solution| validation::moves(&solution.paths));
         if response.valid && response.stats.cost < best.map(|best| best.cost) {
             tracing::error!(
                 "bounds.tsv is wrong for {} with {num_agents} agents",
@@ -281,6 +287,7 @@ pub async fn climb(
         results.push(LevelResult {
             score: level_score(&response, best),
             lower_bound,
+            moves,
             ..level_result(ladder, num_agents, &response)
         });
     }
@@ -343,6 +350,7 @@ fn level_result(ladder: &Ladder, num_agents: usize, response: &VerifyResponse) -
         error_message: response.error_summary(),
         score: LevelScore::default(),
         lower_bound: None,
+        moves: None,
     }
 }
 

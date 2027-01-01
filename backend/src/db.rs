@@ -127,6 +127,10 @@ pub struct LevelResult {
     /// Not sent to clients
     #[serde(skip)]
     pub lower_bound: Option<i64>,
+    /// The solution, only used to store the best ones. See `validation::moves`
+    #[serde(skip)]
+    #[sqlx(skip)]
+    pub moves: Option<String>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -217,6 +221,30 @@ async fn delete_unneeded_solvers(tx: &mut PgConnection) -> Result<(), sqlx::Erro
          WHERE wasm IS NOT NULL AND completed_at IS NOT NULL AND id <> ALL($1)",
     )
     .bind(keep)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Delete all solutions but the best one of each level.
+async fn delete_unneeded_solutions(tx: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        // Flagged ones may still be approved, but don't replace others
+        "WITH ranked AS (
+            SELECT submission_id, scenario_id, num_agents, ROW_NUMBER() OVER (
+                PARTITION BY s.version, scenario_id, num_agents,
+                    COALESCE(s.review = 'flagged', false)
+                ORDER BY r.score DESC, r.cost, r.instruction_count, s.submitted_at
+            ) AS rank
+            FROM level_solutions
+            JOIN verification_results r USING (submission_id, scenario_id, num_agents)
+            JOIN solver_submissions s ON s.id = submission_id
+            WHERE s.completed_at IS NOT NULL
+         )
+         DELETE FROM level_solutions l USING ranked r
+         WHERE r.rank > 1 AND l.submission_id = r.submission_id
+           AND l.scenario_id = r.scenario_id AND l.num_agents = r.num_agents",
+    )
     .execute(tx)
     .await?;
     Ok(())
@@ -415,6 +443,30 @@ impl Database {
         .await
     }
 
+    /// The stored solution of a level, unless its submission is not on the leaderboard.
+    pub async fn get_solution(
+        &self,
+        submission_id: Uuid,
+        scenario_id: &str,
+        num_agents: i32,
+    ) -> Result<Option<StoredSolution>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT s.solver_name, u.username, r.cost, r.makespan, r.instruction_count, r.score,
+                l.moves
+             FROM level_solutions l
+             JOIN verification_results r USING (submission_id, scenario_id, num_agents)
+             JOIN solver_submissions s ON s.id = submission_id
+             JOIN users u ON u.id = s.user_id
+             WHERE submission_id = $1 AND scenario_id = $2 AND num_agents = $3
+               AND s.completed_at IS NOT NULL AND s.review IS DISTINCT FROM 'flagged'",
+        )
+        .bind(submission_id)
+        .bind(scenario_id)
+        .bind(num_agents)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
     pub async fn count_pending_verify_jobs(&self) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM jobs WHERE status <> 'done' AND submission_id IS NULL",
@@ -552,6 +604,30 @@ impl Database {
             .bind(level.lower_bound)
             .execute(&mut *tx)
             .await?;
+
+            let Some(moves) = &level.moves else {
+                continue;
+            };
+            sqlx::query(
+                // Unless there is a better one. The rest is deleted on completion
+                "INSERT INTO level_solutions (submission_id, scenario_id, num_agents, moves)
+                 SELECT id, $2, $3, $4 FROM solver_submissions new
+                 WHERE id = $1 AND NOT EXISTS (
+                    SELECT 1 FROM level_solutions
+                    JOIN verification_results r USING (submission_id, scenario_id, num_agents)
+                    JOIN solver_submissions s ON s.id = submission_id
+                    WHERE scenario_id = $2 AND num_agents = $3 AND s.version = new.version
+                      AND s.completed_at IS NOT NULL AND s.review IS DISTINCT FROM 'flagged'
+                      AND r.score > $5
+                 )",
+            )
+            .bind(job.submission_id)
+            .bind(&level.scenario_id)
+            .bind(level.num_agents)
+            .bind(moves)
+            .bind(level.score.score)
+            .execute(&mut *tx)
+            .await?;
         }
         for level in secret_levels {
             sqlx::query(
@@ -608,6 +684,7 @@ impl Database {
                 .await?;
             }
             delete_unneeded_solvers(&mut tx).await?;
+            delete_unneeded_solutions(&mut tx).await?;
         }
         tx.commit().await?;
         Ok(true)
@@ -761,7 +838,12 @@ impl Database {
                 SELECT DISTINCT ON (s.user_id, s.solver_name)
                     r.submission_id, u.username, u.github, u.orcid, s.solver_name, s.method,
                     s.submitted_at,
-                    r.score, r.optimal, r.cost, r.makespan, r.instruction_count
+                    r.score, r.optimal, r.cost, r.makespan, r.instruction_count,
+                    EXISTS (
+                        SELECT 1 FROM level_solutions l
+                        WHERE l.submission_id = r.submission_id
+                          AND l.scenario_id = r.scenario_id AND l.num_agents = r.num_agents
+                    ) AS has_solution
                 FROM verification_results r
                 JOIN solver_submissions s ON s.id = r.submission_id
                 JOIN profiles u ON u.id = s.user_id
@@ -814,5 +896,19 @@ pub struct LevelEntry {
     pub cost: i64,
     pub makespan: i64,
     pub instruction_count: i64,
+    /// Whether it can be replayed, see `GET /api/submissions/:id/solution`
+    pub has_solution: bool,
     pub submitted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct StoredSolution {
+    pub solver_name: String,
+    pub username: String,
+    pub cost: i64,
+    pub makespan: i64,
+    pub instruction_count: i64,
+    pub score: f64,
+    /// See `validation::moves`
+    pub moves: String,
 }

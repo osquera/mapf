@@ -163,6 +163,10 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         .route("/api/submit", post(api::solver::submit).layer(upload_limit))
         .route("/api/jobs/:id", get(api::jobs::get))
         .route("/api/submissions/:id", get(api::submissions::get))
+        .route(
+            "/api/submissions/:id/solution",
+            get(api::submissions::solution),
+        )
         .route("/api/versions", get(api::leaderboard::versions))
         .route("/api/suites", get(api::leaderboard::suites))
         .route("/api/methods", get(api::leaderboard::methods))

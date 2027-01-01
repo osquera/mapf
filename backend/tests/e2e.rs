@@ -358,6 +358,42 @@ async fn ranks_submitted_solvers() {
         .sum::<f64>()
         / 28.0;
     assert!((board["entries"][0]["score"].as_f64().unwrap() - average).abs() < 1e-4);
+    // The best solution of each level can be replayed, the others are not stored
+    let level = "scenario_id=scen-even/empty-8-8-even-1.scen&num_agents=10";
+    let path = format!("/api/leaderboard/level?map_name=empty-8-8.map&{level}");
+    let board = arena.get(&path).await;
+    let entries = board["entries"].as_array().unwrap();
+    assert_eq!(entries[0]["has_solution"], true);
+    assert!(entries[1..].iter().all(|e| e["has_solution"] == false));
+    let id = entries[0]["submission_id"].as_str().unwrap();
+    let solution = arena
+        .get(&format!("/api/submissions/{id}/solution?{level}"))
+        .await;
+    assert_eq!(solution["cost"], entries[0]["cost"]);
+    let moves = solution["moves"].as_array().unwrap();
+    assert_eq!(moves.len(), 10);
+    let cost: usize = moves.iter().map(|m| m.as_str().unwrap().len()).sum();
+    assert_eq!(solution["cost"], cost);
+    let levels_solved = "SELECT COUNT(DISTINCT (scenario_id, num_agents))
+        FROM verification_results WHERE valid";
+    assert_eq!(
+        arena.count("SELECT COUNT(*) FROM level_solutions").await,
+        arena.count(levels_solved).await
+    );
+
+    // Not while it is under review
+    sqlx::query("UPDATE solver_submissions SET review = 'flagged'")
+        .execute(&arena.db)
+        .await
+        .unwrap();
+    let url = format!("{}/api/submissions/{id}/solution?{level}", arena.url);
+    let response = arena.client.get(url).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    sqlx::query("UPDATE solver_submissions SET review = NULL")
+        .execute(&arena.db)
+        .await
+        .unwrap();
+
     // A test run on the same level gets the same score
     let request = json!({
         "scenario_id": "scen-even/empty-8-8-even-1.scen", "num_agents": 10,

@@ -330,6 +330,27 @@ fn arrival_time(path: &Path) -> i64 {
         .map_or(0, |t| t as i64 + 1)
 }
 
+/// A line for each agent with its moves until it arrives: up, down, left, right or
+/// wait. Read by `decodeMoves` in moves.ts.
+pub fn moves(paths: &[Path]) -> String {
+    let moves = |path: &Path| -> String {
+        path.steps
+            .windows(2)
+            .take(arrival_time(path) as usize)
+            .map(
+                |step| match (step[1].x - step[0].x, step[1].y - step[0].y) {
+                    (0, -1) => 'U',
+                    (0, 1) => 'D',
+                    (-1, 0) => 'L',
+                    (1, 0) => 'R',
+                    _ => 'W',
+                },
+            )
+            .collect()
+    };
+    paths.iter().map(moves).collect::<Vec<_>>().join("\n")
+}
+
 /// Sum of all agents' arrival times. Must match `sumOfCosts` in cost.ts.
 pub fn sum_of_costs(paths: &[Path]) -> i64 {
     paths.iter().map(arrival_time).sum()

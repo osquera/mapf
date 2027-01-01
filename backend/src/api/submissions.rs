@@ -1,8 +1,8 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Json,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
@@ -52,5 +52,46 @@ pub async fn get(
         suite: submission.suite,
         version: submission.version,
         results,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SolutionQuery {
+    pub scenario_id: String,
+    pub num_agents: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Solution {
+    pub solver_name: String,
+    pub username: String,
+    pub cost: i64,
+    pub makespan: i64,
+    pub instruction_count: i64,
+    pub score: f64,
+    /// For each agent a letter per timestep: up, down, left, right or wait
+    pub moves: Vec<String>,
+}
+
+/// GET /api/submissions/:id/solution
+/// How a submission solved a level. Only the best solution of each level is stored
+pub async fn solution(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Query(level): Query<SolutionQuery>,
+) -> Result<Json<Solution>> {
+    let stored = state
+        .db
+        .get_solution(id, &level.scenario_id, level.num_agents)
+        .await?
+        .ok_or_else(|| AppError::NotFound("This solution is not stored".to_string()))?;
+    Ok(Json(Solution {
+        solver_name: stored.solver_name,
+        username: stored.username,
+        cost: stored.cost,
+        makespan: stored.makespan,
+        instruction_count: stored.instruction_count,
+        score: stored.score,
+        moves: stored.moves.split('\n').map(String::from).collect(),
     }))
 }
