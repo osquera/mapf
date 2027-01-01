@@ -305,8 +305,20 @@ async fn run_level(
 }
 
 async fn verify(config: &Config, wasm: &[u8], request: &str) -> anyhow::Result<VerifyResponse> {
-    let problem = serde_json::from_str::<VerifyRequest>(request)?.into_problem()?;
-    evaluate(config, wasm, &problem).await
+    let request = serde_json::from_str::<VerifyRequest>(request)?;
+    let (problem, best) = request.load(&config.maps_dir).await?;
+    let mut response = evaluate(config, wasm, &problem).await?;
+    if response.valid {
+        let simple = || {
+            scoring::lower_bound(&problem).map(|cost| Bound {
+                cost,
+                reachable: false,
+            })
+        };
+        response.score = Some(level_score(&response, best.or_else(simple)));
+    }
+    response.solution = (response.solution).filter(|s| s.step_count() <= MAX_RETURNED_STEPS);
+    Ok(response)
 }
 
 fn level_score(response: &VerifyResponse, best: Option<Bound>) -> LevelScore {
@@ -340,6 +352,7 @@ fn failure(error: &str) -> VerifyResponse {
         solution: None,
         validation_errors: vec![],
         stats: ExecutionStats::default(),
+        score: None,
         error: Some(error.to_string()),
     }
 }
@@ -382,12 +395,12 @@ async fn evaluate(
         stats.makespan = Some(validation::makespan(&solution.paths));
     }
 
-    let steps: usize = solution.paths.iter().map(|p| p.steps.len()).sum();
     Ok(VerifyResponse {
         valid: validation.valid,
-        solution: (steps <= MAX_RETURNED_STEPS).then_some(solution),
+        solution: Some(solution),
         validation_errors: validation.errors,
         stats,
+        score: None,
         error: None,
     })
 }

@@ -19,6 +19,12 @@ pub struct Solution {
     pub paths: Vec<Path>,
 }
 
+impl Solution {
+    pub fn step_count(&self) -> usize {
+        self.paths.iter().map(|p| p.steps.len()).sum()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GridMap {
     pub width: u32,

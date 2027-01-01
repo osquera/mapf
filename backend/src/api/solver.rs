@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use axum::{
     body::Bytes,
     extract::{
@@ -13,10 +15,13 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
-    benchmark::Problem,
+    benchmark::{self, Problem},
+    bounds::{self, Bound},
     db::NewSubmission,
     error::{AppError, Result},
-    methods, suites,
+    methods,
+    scoring::LevelScore,
+    suites,
     validation::{self, Coordinate, GridMap},
 };
 
@@ -27,10 +32,18 @@ const MAX_PENDING_VERIFY_JOBS: i64 = 20;
 const MAX_PENDING_SUBMISSIONS_PER_USER: i64 = 3;
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct VerifyRequest {
-    pub map: MapData,
-    pub starts: Vec<Coordinate>,
-    pub goals: Vec<Coordinate>,
+#[serde(untagged)]
+pub enum VerifyRequest {
+    /// One of the ranked levels
+    Level {
+        scenario_id: String,
+        num_agents: usize,
+    },
+    Custom {
+        map: MapData,
+        starts: Vec<Coordinate>,
+        goals: Vec<Coordinate>,
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -46,6 +59,8 @@ pub struct VerifyResponse {
     pub solution: Option<validation::Solution>,
     pub validation_errors: Vec<validation::ValidationError>,
     pub stats: ExecutionStats,
+    /// What this run would get on the leaderboard, if it is valid
+    pub score: Option<LevelScore>,
     pub error: Option<String>,
 }
 
@@ -79,12 +94,24 @@ pub struct SubmitQueued {
 }
 
 impl VerifyRequest {
-    pub fn into_problem(self) -> Result<Problem> {
-        Ok(Problem {
-            map: parse_problem(self.map, &self.starts, &self.goals)?,
-            starts: self.starts,
-            goals: self.goals,
-        })
+    /// The problem to solve, and the lowest cost possible if that is known.
+    pub async fn load(self, maps_dir: &Path) -> Result<(Problem, Option<Bound>)> {
+        match self {
+            VerifyRequest::Level {
+                scenario_id,
+                num_agents,
+            } => {
+                let ladder = suites::find_level(&scenario_id, num_agents)
+                    .ok_or_else(|| AppError::NotFound("Unknown level".to_string()))?;
+                let problem =
+                    benchmark::load(maps_dir, &ladder.map_name, &scenario_id, num_agents).await?;
+                Ok((problem, bounds::find(&scenario_id, num_agents)))
+            }
+            VerifyRequest::Custom { map, starts, goals } => {
+                let map = parse_problem(map, &starts, &goals)?;
+                Ok((Problem { map, starts, goals }, None))
+            }
+        }
     }
 }
 
@@ -178,7 +205,8 @@ pub async fn verify(
     let (wasm_bytes, req): (_, VerifyRequest) =
         read_upload(multipart, state.config.max_wasm_bytes()).await?;
     let request = to_json(&req)?;
-    req.into_problem()?; // reject malformed problems before queueing
+    // Reject malformed problems before queueing
+    req.load(&state.config.maps_dir).await?;
 
     if state.db.count_pending_verify_jobs().await? >= MAX_PENDING_VERIFY_JOBS {
         return Err(AppError::TooManyRequests(
@@ -285,7 +313,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&bytes[..], wasm);
-        assert_eq!(req.map.width, 1);
+        assert!(matches!(req, VerifyRequest::Custom { map, .. } if map.width == 1));
     }
 
     #[tokio::test]

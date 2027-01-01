@@ -358,6 +358,26 @@ async fn ranks_submitted_solvers() {
         .sum::<f64>()
         / 28.0;
     assert!((board["entries"][0]["score"].as_f64().unwrap() - average).abs() < 1e-4);
+    // A test run on the same level gets the same score
+    let request = json!({
+        "scenario_id": "scen-even/empty-8-8-even-1.scen", "num_agents": 10,
+    });
+    let response = arena
+        .upload("/api/verify", "", solver("plan"), request)
+        .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let body: Value = response.json().await.unwrap();
+    let result = arena.verified(body["job_id"].as_str().unwrap()).await;
+    let ranked = results
+        .iter()
+        .find(|r| r["scenario_id"] == "scen-even/empty-8-8-even-1.scen" && r["num_agents"] == 10);
+    assert_eq!(result["score"]["score"], ranked.unwrap()["score"]);
+    let request = json!({ "scenario_id": "scen-even/empty-8-8-even-1.scen", "num_agents": 11 });
+    let response = arena
+        .upload("/api/verify", "", solver("plan"), request)
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
     // Being in one group's ranking doesn't put a solver in the overall one
     assert!(users(&arena.get("/api/leaderboard").await).is_empty());
     arena.delete().await;
@@ -387,6 +407,8 @@ async fn survives_bad_solvers() {
     let result = arena.verified(&arena.verify(solver("plan")).await).await;
     assert_eq!(result["valid"], true, "{result}");
     assert_eq!(result["stats"]["cost"], 8);
+    // Without the other agent it would be 6
+    assert_eq!(result["score"]["cost_score"], 75.0);
     assert_eq!(
         arena.count("SELECT COUNT(*) FROM solver_submissions").await,
         0

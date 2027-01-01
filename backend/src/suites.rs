@@ -190,6 +190,14 @@ pub fn find(version: i32, name: &str) -> Option<Suite> {
     list(version).into_iter().find(|suite| suite.name == name)
 }
 
+/// The ladder that a level of any version is on.
+pub fn find_level(scenario_id: &str, num_agents: usize) -> Option<Ladder> {
+    (1..=LATEST)
+        .filter_map(|version| find(version, ALL))
+        .flat_map(|suite| suite.ladders)
+        .find(|l| l.scenario_id == scenario_id && l.agent_counts.contains(&num_agents))
+}
+
 fn ladders<'a>(version: &'a Version, map: &'a str) -> impl Iterator<Item = Ladder> + 'a {
     (1..=SCENARIOS_PER_MAP).map(move |n| Ladder {
         map_name: format!("{map}.map"),
@@ -246,6 +254,10 @@ mod tests {
         assert!(find(LATEST, "nope").is_none());
         assert!(find(LATEST + 1, ALL).is_none());
         assert!(find(0, ALL).is_none());
+
+        assert!(find_level("scen-even/empty-8-8-even-1.scen", 30).is_some());
+        assert!(find_level("scen-even/empty-8-8-even-1.scen", 31).is_none());
+        assert!(find_level("scen-even/empty-8-8-even-3.scen", 30).is_none());
     }
 
     /// If this fails, add a new version instead of changing a released one.
