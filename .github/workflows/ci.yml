@@ -123,7 +123,8 @@ jobs:
     # ─────────────────────────────────────────────────────────────────────────────
     frontend-e2e:
         name: Frontend E2E
-        runs-on: ubuntu-latest
+        # Playwright 1.57 has no browsers for Ubuntu 26.04, which is the latest
+        runs-on: ubuntu-24.04
         defaults:
             run:
                 working-directory: frontend
