@@ -11,7 +11,7 @@
 
 	const links = [
 		{ href: '/leaderboard', label: 'Leaderboard' },
-		{ href: '/arena', label: 'Arena' },
+		{ href: '/playground', label: 'Playground' },
 		{ href: '/docs', label: 'Docs' },
 		{ href: '/upload', label: 'Submit' },
 		{ href: '/account', label: 'Account' }

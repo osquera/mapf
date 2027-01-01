@@ -20,7 +20,7 @@
 				tests).
 			</li>
 			<li>
-				<code>task build:wasm</code>: Compiles the built-in Rust solver (`mapf-astar`) to WASM.
+				<code>task build:wasm</code>: Compiles the built-in Rust solver (`mapf-lacam`) to WASM.
 			</li>
 			<li><code>task build:test-component</code>: Compiles the example Component Model solver.</li>
 		</ul>
@@ -153,7 +153,7 @@ cargo build --release --target wasm32-wasip2</pre>
     test target/wasm32-wasip2/release/my_solver.wasm empty</pre>
 			</li>
 			<li>
-				<strong>Watch it</strong> by uploading the file in the <a href="/arena">Arena</a>.
+				<strong>Watch it</strong> by uploading the file in the <a href="/playground">Playground</a>.
 			</li>
 		</ol>
 		<p>Other languages that can build WebAssembly components work too.</p>

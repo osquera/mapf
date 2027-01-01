@@ -70,6 +70,10 @@
 		cursor: pointer;
 	}
 
+	::file-selector-button {
+		@apply mr-3 h-9 cursor-pointer rounded-md border border-solid border-line bg-paper px-3 text-ink hover:border-muted;
+	}
+
 	:focus-visible {
 		outline: 2px solid var(--color-accent);
 		outline-offset: 2px;

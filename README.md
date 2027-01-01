@@ -36,7 +36,7 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 
 ### Frontend (Cloudflare Pages)
 - **SvelteKit** app with browser-based WASM execution for built-in solver
-- **Built-in solver** runs in browser using wasm-bindgen (reference A* implementation)
+- **Built-in solver** runs in browser using wasm-bindgen (LaCAM)
 - **Custom solvers** upload directly to backend (Cloudflare can't run JCO)
 - **MapViewer** component for visualizing solutions
 - **No node:fs or JCO** - fully compatible with Cloudflare Pages edge runtime
@@ -70,7 +70,7 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 │   │   │   ├── parser.ts        # MovingAI format parser
 │   │   │   └── validation.ts    # Browser validation
 │   │   └── routes/
-│   │       ├── arena/           # Solver arena UI
+│   │       ├── playground/      # Watch solvers work on a level
 │   │       ├── upload/          # Solver upload page
 │   │       └── leaderboard/     # Rankings
 │   └── static/
@@ -79,7 +79,7 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 ├── solvers/
 │   ├── wit/mapf-solver.wit      # WASM Component Model contract
 │   ├── mapf-core/               # Shared Rust types
-│   └── mapf-astar/              # Reference A* solver
+│   └── mapf-lacam/              # Built-in solver, runs in the browser
 ├── starters/                    # Solvers to build on, in Rust and C++
 ├── maps/
 │   └── mapf-map/                # MovingAI benchmark maps

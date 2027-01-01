@@ -13,7 +13,7 @@
 	import AccountLink from '$lib/components/AccountLink.svelte';
 	import Field from '$lib/components/Field.svelte';
 	import Notice from '$lib/components/Notice.svelte';
-	import { mapPapers, suiteLabel } from '$lib/suites';
+	import { mapPapers, scenarioLabel, suiteLabel } from '$lib/suites';
 
 	let versions = $state<Versions | null>(null);
 	let version = $state(0);
@@ -100,20 +100,24 @@
 		load();
 	}
 
-	const scenarioLabel = (id: string) => id.replace(/^.*\//, '').replace(/\.scen$/, '');
+	function replayUrl({ submission_id }: LevelEntry) {
+		const params = { scenario: scenarioId, agents: String(numAgents), submission: submission_id };
+		return `/playground?${new URLSearchParams(params)}`;
+	}
 </script>
 
 <svelte:head>
 	<title>Leaderboard · mapf.dev</title>
 </svelte:head>
 
-{#snippet solverCell(entry: LevelEntry | SuiteEntry)}
+{#snippet solverCell(entry: LevelEntry | SuiteEntry, replay?: string)}
 	<td class="py-3 pr-4">
 		<div class="font-medium">{entry.solver_name}</div>
 		<div class="flex flex-wrap gap-x-3 text-sm text-muted">
 			<span>{entry.username}</span>
 			{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
 			{#if entry.orcid}<AccountLink provider="orcid" handle={entry.orcid} />{/if}
+			{#if replay}<a href={replay}>Replay</a>{/if}
 		</div>
 	</td>
 {/snippet}
@@ -255,7 +259,7 @@
 			{#each levelEntries as entry, i}
 				<tr>
 					<td class="py-3 pr-3 font-mono text-sm text-muted">{i + 1}</td>
-					{@render solverCell(entry)}
+					{@render solverCell(entry, entry.has_solution ? replayUrl(entry) : undefined)}
 					{@render methodCell(entry.method)}
 					{@render scoreCell(entry.score)}
 					{@render number(`${entry.cost.toLocaleString()}${entry.optimal ? ' ✓' : ''}`, true)}

@@ -1,29 +1,42 @@
 // API client for backend server verification
-import type { Coordinate, Solution } from '../types';
-import type { ValidationError } from '../validation';
+import type { Coordinate, Path } from '../types';
 
-export interface VerifyRequest {
-	wasmBytes: Uint8Array;
-	map: {
-		width: number;
-		height: number;
-		tiles: number[];
-	};
-	starts: Coordinate[];
-	goals: Coordinate[];
-}
+/** A ranked level, or a problem of your own */
+export type VerifyRequest = { wasmBytes: Uint8Array } & (
+	| { scenario_id: string; num_agents: number }
+	| {
+			map: { width: number; height: number; tiles: number[] };
+			starts: Coordinate[];
+			goals: Coordinate[];
+	  }
+);
 
 export interface VerifyResponse {
 	valid: boolean;
-	solution: Solution | null;
-	validation_errors: ValidationError[];
+	solution: { paths: Path[] } | null;
+	/** At most one, since the server stops at the first */
+	validation_errors: { agent_index: number; timestep: number | null; details: string }[];
 	stats: {
 		instruction_count: number | null;
 		execution_time_ms: number;
 		cost: number | null;
 		makespan: number | null;
 	};
+	/** What the run would get on the leaderboard, if it is valid */
+	score: { score: number } | null;
 	error: string | null;
+}
+
+/** A solution from the leaderboard */
+export interface StoredSolution {
+	solver_name: string;
+	username: string;
+	cost: number;
+	makespan: number;
+	instruction_count: number;
+	score: number;
+	/** Of each agent, see `decodeMoves` */
+	moves: string[];
 }
 
 export interface SubmitRequest {
@@ -179,6 +192,8 @@ export interface LevelEntry {
 	cost: number;
 	makespan: number;
 	instruction_count: number;
+	/** Whether `getSolution` has it */
+	has_solution: boolean;
 	submitted_at: string;
 }
 
@@ -303,6 +318,12 @@ export class BackendClient {
 	/** Get the progress and per-level results of a submission */
 	async getSubmission(id: string): Promise<SubmissionStatus> {
 		return this.get(`/api/submissions/${id}`);
+	}
+
+	/** Get how a submission solved a level. Only stored for the best one of each level */
+	async getSolution(id: string, scenario_id: string, numAgents: number): Promise<StoredSolution> {
+		const params = new URLSearchParams({ scenario_id, num_agents: String(numAgents) });
+		return this.get(`/api/submissions/${encodeURIComponent(id)}/solution?${params}`);
 	}
 
 	/** Rank solvers over all levels of a suite */

@@ -21,7 +21,7 @@ pub struct Problem {
 
 /// Load the first `num_agents` agents of a scenario.
 ///
-/// Names match the frontend's `maps/index.json`, for example `empty-8-8.map`
+/// Names match the frontend's `maps/levels.json`, for example `empty-8-8.map`
 /// and `scen-even/empty-8-8-even-1.scen`.
 pub async fn load(
     maps_dir: &Path,

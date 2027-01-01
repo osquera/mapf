@@ -1,4 +1,4 @@
-import type { Coordinate, Path } from './types';
+import { decodeMoves } from './moves';
 
 /** The first 26 agents of room-32-32-4-even-1. No plan has a lower total cost */
 export const DEMO_COST = 645;
@@ -68,22 +68,7 @@ const PLANS: [x: number, y: number, moves: string][] = [
 	[27, 17, 'UUUUUUURRRRUUULLU']
 ];
 
-const MOVES: Record<string, Coordinate> = {
-	U: { x: 0, y: -1 },
-	D: { x: 0, y: 1 },
-	L: { x: -1, y: 0 },
-	R: { x: 1, y: 0 },
-	W: { x: 0, y: 0 }
-};
-
-const paths: Path[] = PLANS.map(([x, y, moves]) => {
-	const steps = [{ x, y }];
-	for (const move of moves) {
-		const { x, y } = steps[steps.length - 1];
-		steps.push({ x: x + MOVES[move].x, y: y + MOVES[move].y });
-	}
-	return { steps };
-});
+const paths = PLANS.map(([x, y, moves]) => decodeMoves({ x, y }, moves));
 
 /** An optimal plan to show on the home page */
 export const demo = {

@@ -107,7 +107,7 @@
 <p>
 	Submit your WASM solver to the <a href="/leaderboard">leaderboard</a>. It is run on every level of
 	the group you pick, so it has to work well in general. To try it on a single map first, use the
-	<a href="/arena">arena</a>.
+	<a href="/playground">playground</a>.
 </p>
 
 {#if error}

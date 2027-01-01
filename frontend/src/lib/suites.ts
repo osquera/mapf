@@ -29,3 +29,7 @@ export function suiteLabel(name: string): string {
 export function levelCount(suite: Suite): number {
 	return suite.ladders.reduce((sum, ladder) => sum + ladder.agent_counts.length, 0);
 }
+
+export function scenarioLabel(id: string): string {
+	return id.replace(/^.*\//, '').replace(/\.scen$/, '');
+}

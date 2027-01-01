@@ -157,22 +157,22 @@ tasks:
 
   build:wasm:
     desc: Build WASM solver
-    dir: '{{.SOLVERS_DIR}}/mapf-astar'
+    dir: '{{.SOLVERS_DIR}}/mapf-lacam'
     cmds:
-      - wasm-pack build --target web --out-dir ../../frontend/src/lib/wasm/mapf-astar
+      - wasm-pack build --target web --out-dir ../../frontend/src/lib/wasm/mapf-lacam
       # Ensure static/wasm directory exists
       - cmd: mkdir -p ../../frontend/static/wasm/
         platforms: [linux, darwin]
       - cmd: powershell -Command "New-Item -ItemType Directory -Path '../../frontend/static/wasm/' -Force | Out-Null"
         platforms: [windows]
       # Copy to static for runtime loading
-      - cmd: cp ../../frontend/src/lib/wasm/mapf-astar/mapf_astar_bg.wasm ../../frontend/static/wasm/
+      - cmd: cp ../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam_bg.wasm ../../frontend/static/wasm/
         platforms: [linux, darwin]
-      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-astar/mapf_astar_bg.wasm' -Destination '../../frontend/static/wasm/'"
+      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam_bg.wasm' -Destination '../../frontend/static/wasm/'"
         platforms: [windows]
-      - cmd: cp ../../frontend/src/lib/wasm/mapf-astar/mapf_astar.js ../../frontend/static/wasm/
+      - cmd: cp ../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam.js ../../frontend/static/wasm/
         platforms: [linux, darwin]
-      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-astar/mapf_astar.js' -Destination '../../frontend/static/wasm/'"
+      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam.js' -Destination '../../frontend/static/wasm/'"
         platforms: [windows]
 
   build:test-component:
