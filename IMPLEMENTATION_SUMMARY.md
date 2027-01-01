@@ -11,7 +11,7 @@ Created complete backend in `backend/` directory:
 - `src/config.rs` - Environment-based configuration
 - `src/error.rs` - Centralized error handling
 - `src/db.rs` - PostgreSQL models and queries (sqlx)
-- `src/auth.rs` - API key generation, hashing (Argon2), authentication
+- `src/auth.rs` - API key generation, hashing (SHA-256), authentication
 - `src/validation.rs` - MAPF validation ported from TypeScript (395 lines)
 - `src/executor.rs` - Wasmtime Component Model executor with fuel metering
 - `src/api/` - HTTP endpoints (auth, solver, leaderboard)
@@ -114,7 +114,6 @@ Created complete backend in `backend/` directory:
 - `GET /api/leaderboard?map_name=...&limit=100` - Get rankings
 
 ### Authenticated
-- `POST /api/auth/register` - Create user + API key
 - `POST /api/submit` - Submit solver to leaderboard (requires `Authorization: Bearer <key>`)
 
 ## Key Features
@@ -125,7 +124,7 @@ Created complete backend in `backend/` directory:
 - **Scientific rigor** - Reproducible results
 
 ### Security
-- **API key authentication** - Argon2 password hashing
+- **Sign-in with GitHub, ORCID or email** - sessions and API keys are random and stored as SHA-256 hashes
 - **Request validation** - WASM size limits, timeouts
 - **Sandboxed execution** - WASI isolation
 - **CORS configuration** - Domain whitelisting
@@ -269,9 +268,10 @@ task dev:backend
 
 # Test endpoints
 curl http://localhost:3000/health
-curl -X POST http://localhost:3000/api/auth/register \
+# The sign-in link is written to the server's log
+curl -X POST http://localhost:3000/api/auth/email \
   -H "Content-Type: application/json" \
-  -d '{"username":"test","email":"test@example.com","key_name":"dev"}'
+  -d '{"email":"test@example.com"}'
 ```
 
 ### Frontend (Local)
@@ -290,12 +290,12 @@ task dev:fullstack
 ### Expected Metrics
 - **Browser smoke test**: 50-200ms (JCO + worker overhead)
 - **Backend verification**: 100-500ms (wasmtime + validation)
-- **Instruction count**: 10M-10B (depends on solver complexity)
+- **Instruction count**: 10M-30B (depends on solver complexity)
 
 ### Resource Limits
 - Max WASM size: 10 MB
 - Solver timeout: 30 seconds
-- Instruction limit: 10 billion (configurable)
+- Instruction limit: 30 billion (configurable)
 
 ## Support
 

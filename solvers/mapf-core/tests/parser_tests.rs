@@ -39,7 +39,11 @@ fn parse_empty_8x8_map() {
     // All cells passable
     for y in 0..8 {
         for x in 0..8 {
-            assert_eq!(map.get(x, y), Some(Tile::Passable), "({x},{y}) should be passable");
+            assert_eq!(
+                map.get(x, y),
+                Some(Tile::Passable),
+                "({x},{y}) should be passable"
+            );
         }
     }
 }
@@ -97,7 +101,7 @@ fn map_to_bytes_roundtrip() {
     let map = GridMap::parse(MAZE_SNIPPET).unwrap();
     let bytes = map.to_bytes();
     assert_eq!(bytes.len(), 6 * 4); // width * height
-    // Verify first row is all blocked (0)
+                                    // Verify first row is all blocked (0)
     assert!(bytes[0..6].iter().all(|&b| b == 0));
 }
 

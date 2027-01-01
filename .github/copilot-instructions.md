@@ -8,7 +8,7 @@ Goal: Build mapf.dev, a MAPF arena where researchers upload WASM solvers, get a 
   - **WASM Integration**: Solvers are built to `frontend/src/lib/wasm/` and copied to `frontend/static/wasm/` for runtime loading.
   - **Map Parsing**: `src/lib/parser.ts` handles MovingAI `.map` and `.scen` formats.
 - **Solvers** (`solvers/`): Rust crates.
-  - `mapf-astar`: Reference implementation.
+  - `mapf-lacam`: Built-in solver, runs in the browser.
   - `mapf-core`: Shared logic and types.
   - `wit/`: WASM Component Model definitions (`mapf-solver.wit`).
 - **Maps** (`maps/`): Canonical MovingAI benchmark maps and scenarios.
@@ -21,6 +21,8 @@ Goal: Build mapf.dev, a MAPF arena where researchers upload WASM solvers, get a 
   - `task test:rust`: Cargo tests.
   - `task test:unit`: Vitest.
   - `task test:e2e`: Playwright.
+- **Format**: `task format` (rustfmt + Prettier).
+- **Check**: `task check` (formatting, lint and types, same as CI). Run it before pushing.
 - **Build**: `task build` (builds WASM + Frontend).
   - `task build:wasm`: Compiles Rust solvers to WASM and places artifacts in frontend.
 

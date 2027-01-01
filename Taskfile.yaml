@@ -15,21 +15,27 @@ tasks:
   dev:
     desc: Start frontend dev server
     dir: '{{.FRONTEND_DIR}}'
-    deps: [prepare:maps]
+    deps: [prepare:maps, install:frontend]
     cmds:
       - npm run dev
 
   dev:backend:
-    desc: Start backend dev server
+    desc: Start backend dev server and solver worker (needs PostgreSQL, see db:start)
     dir: '{{.BACKEND_DIR}}'
+    deps: [setup:backend]
     cmds:
       - cargo run
 
   dev:fullstack:
-    desc: Start both frontend and backend (parallel)
+    desc: Start database, frontend and backend
     cmds:
-      - task: dev:backend &
-      - task: dev
+      - task: db:start
+      - task: dev:parallel
+
+  dev:parallel:
+    internal: true
+    # deps run in parallel
+    deps: [dev:backend, dev]
 
   # ============ Testing ============
   test:
@@ -42,6 +48,16 @@ tasks:
     desc: Run Rust tests
     cmds:
       - cargo test --workspace
+
+  test:backend:e2e:
+    desc: Test the real server and workers with a temporary database (needs Docker)
+    cmds:
+      # Trusts everyone, but can only be reached from this machine
+      - docker run --rm -d --name mapf-e2e-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:54329:5432 postgres:16-alpine
+      - defer: docker stop mapf-e2e-db
+      - cargo test --release -p mapf-server --features e2e --test e2e
+    env:
+      E2E_DATABASE_URL: postgres://postgres@127.0.0.1:54329/postgres
 
   test:frontend:
     desc: Run all frontend tests (unit + e2e)
@@ -79,24 +95,42 @@ tasks:
     cmds:
       - npx playwright test --debug
 
-  # ============ Type Checking & Linting ============
-  check:
-    desc: Run all checks (types, lint)
+  # ============ Formatting, Linting & Types ============
+  format:
+    desc: Format all code
+    deps: [install:frontend]
     cmds:
+      - cargo fmt --all
+      - cmd: npm run format
+        dir: '{{.FRONTEND_DIR}}'
+
+  # The same checks as in .github/workflows/ci.yml
+  check:
+    desc: Check formatting, lint and types, like GitHub does
+    cmds:
+      - task: check:lint
       - task: check:types
       - task: check:rust
+
+  check:lint:
+    desc: Check formatting and lint of the frontend
+    dir: '{{.FRONTEND_DIR}}'
+    deps: [install:frontend]
+    cmds:
+      - npm run lint
 
   check:types:
     desc: Check TypeScript/Svelte types
     dir: '{{.FRONTEND_DIR}}'
+    deps: [install:frontend]
     cmds:
-      - npx svelte-check --tsconfig ./tsconfig.json
+      - npm run check
 
   check:rust:
-    desc: Check Rust code
+    desc: Check formatting and lint of the Rust code
     cmds:
-      - cargo check --workspace
-      - cargo clippy --workspace
+      - cargo fmt --all -- --check
+      - cargo clippy --workspace --all-features -- -D warnings
 
   # ============ Building ============
   
@@ -123,23 +157,37 @@ tasks:
 
   build:wasm:
     desc: Build WASM solver
-    dir: '{{.SOLVERS_DIR}}/mapf-astar'
+    dir: '{{.SOLVERS_DIR}}/mapf-lacam'
     cmds:
-      - wasm-pack build --target web --out-dir ../../frontend/src/lib/wasm/mapf-astar
+      - wasm-pack build --target web --out-dir ../../frontend/src/lib/wasm/mapf-lacam
       # Ensure static/wasm directory exists
       - cmd: mkdir -p ../../frontend/static/wasm/
         platforms: [linux, darwin]
       - cmd: powershell -Command "New-Item -ItemType Directory -Path '../../frontend/static/wasm/' -Force | Out-Null"
         platforms: [windows]
       # Copy to static for runtime loading
-      - cmd: cp ../../frontend/src/lib/wasm/mapf-astar/mapf_astar_bg.wasm ../../frontend/static/wasm/
+      - cmd: cp ../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam_bg.wasm ../../frontend/static/wasm/
         platforms: [linux, darwin]
-      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-astar/mapf_astar_bg.wasm' -Destination '../../frontend/static/wasm/'"
+      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam_bg.wasm' -Destination '../../frontend/static/wasm/'"
         platforms: [windows]
-      - cmd: cp ../../frontend/src/lib/wasm/mapf-astar/mapf_astar.js ../../frontend/static/wasm/
+      - cmd: cp ../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam.js ../../frontend/static/wasm/
         platforms: [linux, darwin]
-      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-astar/mapf_astar.js' -Destination '../../frontend/static/wasm/'"
+      - cmd: powershell -Command "Copy-Item '../../frontend/src/lib/wasm/mapf-lacam/mapf_lacam.js' -Destination '../../frontend/static/wasm/'"
         platforms: [windows]
+
+  build:test-component:
+    desc: Build the example solver, also used by the server's tests (needs the wasm32-wasip2 Rust target)
+    dir: '{{.SOLVERS_DIR}}/mapf-test-component'
+    cmds:
+      - cargo build --release --target wasm32-wasip2
+      - node -e "for (const to of ['component.wasm', '../../frontend/static/test-solver.wasm']) require('fs').copyFileSync('../../target/wasm32-wasip2/release/mapf_test_component.wasm', to)"
+
+  build:e2e-solver:
+    desc: Build the solver for the backend's end-to-end tests (needs the wasm32-wasip2 Rust target)
+    dir: '{{.BACKEND_DIR}}/tests/solver'
+    cmds:
+      - cargo build --release --target wasm32-wasip2
+      - node -e "require('fs').copyFileSync('target/wasm32-wasip2/release/e2e_solver.wasm', '../solver.wasm')"
 
   build:frontend:
     desc: Build frontend for production
@@ -155,20 +203,15 @@ tasks:
     dir: '{{.FRONTEND_DIR}}'
     cmds:
       - node scripts/prepare-maps.js
-      - task: setup:backend
 
-  # FIXED: Removed the stray "aps.js" from the echo command
   setup:backend:
-    desc: Setup backend environment
+    desc: Create backend/.env with a random database password, unless it exists
     dir: '{{.BACKEND_DIR}}'
+    status:
+      - test -f .env
     cmds:
-      - cmd: cp .env.example .env
-        platforms: [linux, darwin]
-        ignore_error: true
-      - cmd: if not exist .env copy .env.example .env
-        platforms: [windows]
-        ignore_error: true
-      - echo "Backend setup complete. Edit backend/.env with your database credentials."
+      - |-
+        node -e "const fs = require('fs'); const password = require('crypto').randomBytes(24).toString('hex'); fs.writeFileSync('.env', fs.readFileSync('.env.example', 'utf8').replace('CHANGE_ME', password), { mode: 0o600 })"
 
   # ============ Setup ============
   setup:
@@ -183,6 +226,14 @@ tasks:
     cmds:
       - npm install
 
+  install:frontend:
+    internal: true
+    dir: '{{.FRONTEND_DIR}}'
+    status:
+      - test -d node_modules
+    cmds:
+      - task: setup:frontend
+
   setup:playwright:
     desc: Install Playwright browsers
     dir: '{{.FRONTEND_DIR}}'
@@ -190,6 +241,15 @@ tasks:
       - npx playwright install chromium
 
   # ============ Database ============
+  db:start:
+    desc: Start PostgreSQL in Docker, unless something already listens on its port
+    dir: '{{.BACKEND_DIR}}'
+    deps: [setup:backend]
+    status:
+      - node -e "require('net').connect(5432, 'localhost').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+    cmds:
+      - docker compose up -d --wait postgres
+
   db:migrate:
     desc: Run database migrations
     dir: '{{.BACKEND_DIR}}'
@@ -205,9 +265,9 @@ tasks:
   # ============ Docker/Deployment ============
   docker:build:
     desc: Build backend Docker image
-    dir: '{{.BACKEND_DIR}}'
     cmds:
-      - docker build -t mapf-server:latest .
+      # The image needs the whole workspace, so build from the repo root
+      - docker build -t mapf-server:latest -f backend/Dockerfile .
 
   docker:run:
     desc: Run backend with docker-compose

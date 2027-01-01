@@ -23,3 +23,9 @@ Thumbs.db
 coverage
 playwright-report
 test-results
+
+# Generated
+package-lock.json
+static/maps
+static/wasm
+src/lib/wasm

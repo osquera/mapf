@@ -7,12 +7,12 @@ edition = "2021"
 # Web framework
 axum = { version = "0.7", features = ["macros", "multipart"] }
 tokio = { version = "1", features = ["full"] }
-tower = { version = "0.4", features = ["util", "timeout", "limit"] }
 tower-http = { version = "0.5", features = ["cors", "trace", "fs"] }
 
-# WASM execution
-wasmtime = { version = "26", features = ["component-model", "cranelift"] }
-wasmtime-wasi = "26"
+# WASM execution. Runs untrusted code, so keep up with security releases:
+# version 48 gets them until August 2028. Only the features we need are enabled.
+wasmtime = { version = "48.0.12", default-features = false, features = ["async", "component-model", "cranelift", "parallel-compilation", "runtime", "std"] }
+wasmtime-wasi = { version = "48.0.12", default-features = false }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -24,13 +24,18 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 # Authentication
-argon2 = "0.5"
 rand = "0.8"
 sha2 = "0.10"
 
 # Tracing/logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Signing in with GitHub and ORCID
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Emails with sign-in links
+lettre = { version = "0.11.27", default-features = false, features = ["smtp-transport", "tokio1-rustls", "ring", "webpki-roots", "builder", "hostname"] }
 
 # Error handling
 anyhow = "1"
@@ -42,6 +47,19 @@ dotenvy = "0.15"
 # Shared MAPF types
 mapf-core = { path = "../solvers/mapf-core" }
 
+# Sandbox for solver processes
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+seccompiler = "0.5"
+
+[features]
+# Only for tests/e2e.rs: a second version of the levels, and fewer stored solvers
+e2e = []
+
+[[test]]
+name = "e2e"
+required-features = ["e2e"]
+
 [dev-dependencies]
-reqwest = { version = "0.12", features = ["json", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart"] }
 tempfile = "3"

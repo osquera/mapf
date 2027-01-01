@@ -1,4 +1,8 @@
 /target
 .env
 *.wasm
+!tests/solver.wasm
 *.log
+
+# Must never NEVER EVER be published!
+secret-maps/

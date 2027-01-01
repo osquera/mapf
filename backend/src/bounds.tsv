@@ -1,0 +1,302 @@
+AcrosstheCape-even-1	10	7919	optimal
+AcrosstheCape-even-1	30	26429	optimal
+AcrosstheCape-even-1	90	71704	optimal
+AcrosstheCape-even-1	300	226066	at least
+AcrosstheCape-even-1	1000	772777	at least
+AcrosstheCape-even-2	10	7216	optimal
+AcrosstheCape-even-2	30	21091	optimal
+AcrosstheCape-even-2	90	63586	optimal
+AcrosstheCape-even-2	300	219996	at least
+AcrosstheCape-even-2	1000	770646	at least
+Berlin_1_256-even-1	10	1548	optimal
+Berlin_1_256-even-1	30	4209	optimal
+Berlin_1_256-even-1	90	17684	optimal
+Berlin_1_256-even-1	300	62124	at least
+Berlin_1_256-even-2	10	1937	optimal
+Berlin_1_256-even-2	30	6744	optimal
+Berlin_1_256-even-2	90	18593	optimal
+Berlin_1_256-even-2	300	64906	at least
+Boston_0_256-even-1	10	2763	optimal
+Boston_0_256-even-1	30	9206	optimal
+Boston_0_256-even-1	90	22976	optimal
+Boston_0_256-even-1	300	72207	at least
+Boston_0_256-even-2	10	2521	optimal
+Boston_0_256-even-2	30	6925	optimal
+Boston_0_256-even-2	90	21523	optimal
+Boston_0_256-even-2	300	71701	at least
+GhostTown-even-1	10	5305	optimal
+GhostTown-even-1	30	21650	optimal
+GhostTown-even-1	90	56288	optimal
+GhostTown-even-1	300	194000	at least
+GhostTown-even-1	1000	641441	at least
+GhostTown-even-2	10	6079	optimal
+GhostTown-even-2	30	17718	optimal
+GhostTown-even-2	90	55493	optimal
+GhostTown-even-2	300	186374	at least
+GhostTown-even-2	1000	634766	at least
+London_0_512-even-1	10	3010	optimal
+London_0_512-even-1	30	14861	optimal
+London_0_512-even-1	90	50752	optimal
+London_0_512-even-1	300	160984	at least
+London_0_512-even-1	1000	546749	at least
+London_0_512-even-2	10	5456	optimal
+London_0_512-even-2	30	17043	optimal
+London_0_512-even-2	90	46630	optimal
+London_0_512-even-2	300	157921	at least
+London_0_512-even-2	1000	535618	at least
+NewYork_0_512-even-1	10	5272	optimal
+NewYork_0_512-even-1	30	16409	optimal
+NewYork_0_512-even-1	90	46385	optimal
+NewYork_0_512-even-1	300	143495	at least
+NewYork_0_512-even-1	1000	490707	at least
+NewYork_0_512-even-2	10	4237	optimal
+NewYork_0_512-even-2	30	13807	optimal
+NewYork_0_512-even-2	90	42239	optimal
+NewYork_0_512-even-2	300	138139	at least
+NewYork_0_512-even-2	1000	477736	at least
+Paris_1_256-even-1	10	2920	optimal
+Paris_1_256-even-1	30	9381	optimal
+Paris_1_256-even-1	90	23411	optimal
+Paris_1_256-even-1	300	74079	at least
+Paris_1_256-even-1	1000	252036	at least
+Paris_1_256-even-2	10	3058	optimal
+Paris_1_256-even-2	30	7333	optimal
+Paris_1_256-even-2	90	21430	optimal
+Paris_1_256-even-2	300	76910	optimal
+Paris_1_256-even-2	1000	249016	at least
+brc202d-even-1	10	4885	optimal
+brc202d-even-1	30	18111	optimal
+brc202d-even-1	90	49176	at least
+brc202d-even-1	300	162148	at least
+brc202d-even-1	1000	538570	at least
+brc202d-even-2	10	4408	optimal
+brc202d-even-2	30	15552	optimal
+brc202d-even-2	90	48606	at least
+brc202d-even-2	300	155422	at least
+brc202d-even-2	1000	515900	at least
+den312d-even-1	10	567	optimal
+den312d-even-1	30	1941	optimal
+den312d-even-1	90	5641	at least
+den312d-even-2	10	541	optimal
+den312d-even-2	30	2109	optimal
+den312d-even-2	90	6243	at least
+den520d-even-1	10	1885	optimal
+den520d-even-1	30	6207	optimal
+den520d-even-1	90	19374	optimal
+den520d-even-1	300	61437	at least
+den520d-even-2	10	2388	optimal
+den520d-even-2	30	7319	optimal
+den520d-even-2	90	18918	optimal
+den520d-even-2	300	63376	at least
+empty-16-16-even-1	10	125	optimal
+empty-16-16-even-1	30	386	optimal
+empty-16-16-even-1	90	1023	at least
+empty-16-16-even-2	10	122	optimal
+empty-16-16-even-2	30	355	optimal
+empty-16-16-even-2	90	1076	at least
+empty-32-32-even-1	10	230	optimal
+empty-32-32-even-1	30	667	optimal
+empty-32-32-even-1	90	1862	optimal
+empty-32-32-even-1	300	6094	at least
+empty-32-32-even-2	10	253	optimal
+empty-32-32-even-2	30	759	optimal
+empty-32-32-even-2	90	1997	optimal
+empty-32-32-even-2	300	6610	at least
+empty-48-48-even-1	10	298	optimal
+empty-48-48-even-1	30	1039	optimal
+empty-48-48-even-1	90	3107	optimal
+empty-48-48-even-1	300	9628	at least
+empty-48-48-even-1	1000	31249	at least
+empty-48-48-even-2	10	207	optimal
+empty-48-48-even-2	30	812	optimal
+empty-48-48-even-2	90	2663	optimal
+empty-48-48-even-2	300	9472	at least
+empty-48-48-even-2	1000	31822	at least
+empty-8-8-even-1	10	51	optimal
+empty-8-8-even-1	30	141	at least
+empty-8-8-even-2	10	48	optimal
+empty-8-8-even-2	30	166	at least
+ht_chantry-even-1	10	1255	optimal
+ht_chantry-even-1	30	3078	optimal
+ht_chantry-even-1	90	9223	at least
+ht_chantry-even-1	300	30819	at least
+ht_chantry-even-2	10	1447	optimal
+ht_chantry-even-2	30	3439	optimal
+ht_chantry-even-2	90	9349	at least
+ht_chantry-even-2	300	31144	at least
+ht_mansion_n-even-1	10	1419	optimal
+ht_mansion_n-even-1	30	3295	optimal
+ht_mansion_n-even-1	90	10943	at least
+ht_mansion_n-even-1	300	36759	at least
+ht_mansion_n-even-2	10	1482	optimal
+ht_mansion_n-even-2	30	4393	optimal
+ht_mansion_n-even-2	90	12235	at least
+ht_mansion_n-even-2	300	39265	at least
+lak303d-even-1	10	2606	optimal
+lak303d-even-1	30	6838	optimal
+lak303d-even-1	90	20429	at least
+lak303d-even-1	300	70914	at least
+lak303d-even-1	1000	247149	at least
+lak303d-even-2	10	2638	optimal
+lak303d-even-2	30	8380	optimal
+lak303d-even-2	90	22087	at least
+lak303d-even-2	300	73651	at least
+lak303d-even-2	1000	245222	at least
+lt_gallowstemplar_n-even-1	10	1561	optimal
+lt_gallowstemplar_n-even-1	30	3828	optimal
+lt_gallowstemplar_n-even-1	90	12560	at least
+lt_gallowstemplar_n-even-1	300	41380	at least
+lt_gallowstemplar_n-even-2	10	1423	optimal
+lt_gallowstemplar_n-even-2	30	4036	optimal
+lt_gallowstemplar_n-even-2	90	12170	at least
+lt_gallowstemplar_n-even-2	300	39952	at least
+maze-128-128-1-even-1	10	4149	optimal
+maze-128-128-1-even-1	30	13377	at least
+maze-128-128-1-even-1	90	41017	at least
+maze-128-128-1-even-1	300	131364	at least
+maze-128-128-1-even-1	1000	413202	at least
+maze-128-128-1-even-2	10	5133	at least
+maze-128-128-1-even-2	30	13249	at least
+maze-128-128-1-even-2	90	36777	at least
+maze-128-128-1-even-2	300	115035	at least
+maze-128-128-1-even-2	1000	395985	at least
+maze-128-128-10-even-1	10	2848	optimal
+maze-128-128-10-even-1	30	8013	optimal
+maze-128-128-10-even-1	90	23065	at least
+maze-128-128-10-even-1	300	74032	at least
+maze-128-128-10-even-1	1000	245337	at least
+maze-128-128-10-even-2	10	2415	optimal
+maze-128-128-10-even-2	30	7145	at least
+maze-128-128-10-even-2	90	22032	at least
+maze-128-128-10-even-2	300	76620	at least
+maze-128-128-10-even-2	1000	253257	at least
+maze-128-128-2-even-1	10	4062	optimal
+maze-128-128-2-even-1	30	13724	at least
+maze-128-128-2-even-1	90	44962	at least
+maze-128-128-2-even-1	300	158066	at least
+maze-128-128-2-even-1	1000	523007	at least
+maze-128-128-2-even-2	10	5746	optimal
+maze-128-128-2-even-2	30	16595	at least
+maze-128-128-2-even-2	90	47981	at least
+maze-128-128-2-even-2	300	159698	at least
+maze-128-128-2-even-2	1000	576500	at least
+maze-32-32-2-even-1	10	465	optimal
+maze-32-32-2-even-1	30	1520	at least
+maze-32-32-2-even-1	90	4886	at least
+maze-32-32-2-even-2	10	476	optimal
+maze-32-32-2-even-2	30	1533	at least
+maze-32-32-2-even-2	90	4534	at least
+maze-32-32-4-even-1	10	541	optimal
+maze-32-32-4-even-1	30	1370	at least
+maze-32-32-4-even-1	90	3908	at least
+maze-32-32-4-even-2	10	496	optimal
+maze-32-32-4-even-2	30	1353	optimal
+maze-32-32-4-even-2	90	3844	at least
+orz900d-even-1	10	17528	optimal
+orz900d-even-1	30	50357	optimal
+orz900d-even-1	90	144781	at least
+orz900d-even-1	300	482413	at least
+orz900d-even-1	1000	1551360	at least
+orz900d-even-2	10	15357	optimal
+orz900d-even-2	30	43444	optimal
+orz900d-even-2	90	133997	at least
+orz900d-even-2	300	436202	at least
+orz900d-even-2	1000	1498200	at least
+ost003d-even-1	10	2684	optimal
+ost003d-even-1	30	6577	optimal
+ost003d-even-1	90	18190	at least
+ost003d-even-1	300	59858	at least
+ost003d-even-2	10	1734	optimal
+ost003d-even-2	30	6094	optimal
+ost003d-even-2	90	17292	at least
+ost003d-even-2	300	59581	at least
+random-32-32-10-even-1	10	242	optimal
+random-32-32-10-even-1	30	627	optimal
+random-32-32-10-even-1	90	1950	optimal
+random-32-32-10-even-2	10	232	optimal
+random-32-32-10-even-2	30	903	optimal
+random-32-32-10-even-2	90	2434	optimal
+random-32-32-20-even-1	10	200	optimal
+random-32-32-20-even-1	30	641	optimal
+random-32-32-20-even-1	90	2065	at least
+random-32-32-20-even-2	10	252	optimal
+random-32-32-20-even-2	30	620	optimal
+random-32-32-20-even-2	90	2058	at least
+random-64-64-10-even-1	10	457	optimal
+random-64-64-10-even-1	30	1344	optimal
+random-64-64-10-even-1	90	4138	optimal
+random-64-64-10-even-2	10	474	optimal
+random-64-64-10-even-2	30	1413	optimal
+random-64-64-10-even-2	90	4320	optimal
+random-64-64-20-even-1	10	485	optimal
+random-64-64-20-even-1	30	1365	optimal
+random-64-64-20-even-1	90	4657	optimal
+random-64-64-20-even-2	10	491	optimal
+random-64-64-20-even-2	30	1259	optimal
+random-64-64-20-even-2	90	4270	at least
+room-32-32-4-even-1	10	256	optimal
+room-32-32-4-even-1	30	783	at least
+room-32-32-4-even-1	90	2642	at least
+room-32-32-4-even-2	10	284	optimal
+room-32-32-4-even-2	30	985	at least
+room-32-32-4-even-2	90	2681	at least
+room-64-64-16-even-1	10	977	optimal
+room-64-64-16-even-1	30	2843	at least
+room-64-64-16-even-1	90	8712	at least
+room-64-64-16-even-1	300	28650	at least
+room-64-64-16-even-2	10	1237	optimal
+room-64-64-16-even-2	30	3088	at least
+room-64-64-16-even-2	90	8376	at least
+room-64-64-16-even-2	300	27970	at least
+room-64-64-8-even-1	10	623	optimal
+room-64-64-8-even-1	30	2350	at least
+room-64-64-8-even-1	90	6506	at least
+room-64-64-8-even-1	300	21157	at least
+room-64-64-8-even-2	10	793	optimal
+room-64-64-8-even-2	30	2132	optimal
+room-64-64-8-even-2	90	6735	at least
+room-64-64-8-even-2	300	20936	at least
+w_woundedcoast-even-1	10	4414	optimal
+w_woundedcoast-even-1	30	15391	optimal
+w_woundedcoast-even-1	90	43001	at least
+w_woundedcoast-even-1	300	140445	at least
+w_woundedcoast-even-1	1000	465728	at least
+w_woundedcoast-even-2	10	4188	optimal
+w_woundedcoast-even-2	30	13480	optimal
+w_woundedcoast-even-2	90	42599	optimal
+w_woundedcoast-even-2	300	145508	at least
+w_woundedcoast-even-2	1000	468821	at least
+warehouse-10-20-10-2-1-even-1	10	869	optimal
+warehouse-10-20-10-2-1-even-1	30	2658	optimal
+warehouse-10-20-10-2-1-even-1	90	8765	optimal
+warehouse-10-20-10-2-1-even-1	300	29597	at least
+warehouse-10-20-10-2-1-even-2	10	1111	optimal
+warehouse-10-20-10-2-1-even-2	30	3028	optimal
+warehouse-10-20-10-2-1-even-2	90	8798	optimal
+warehouse-10-20-10-2-1-even-2	300	28130	at least
+warehouse-10-20-10-2-2-even-1	10	1369	optimal
+warehouse-10-20-10-2-2-even-1	30	3562	optimal
+warehouse-10-20-10-2-2-even-1	90	9855	optimal
+warehouse-10-20-10-2-2-even-1	300	33038	at least
+warehouse-10-20-10-2-2-even-2	10	1147	optimal
+warehouse-10-20-10-2-2-even-2	30	3139	optimal
+warehouse-10-20-10-2-2-even-2	90	9259	optimal
+warehouse-10-20-10-2-2-even-2	300	29842	at least
+warehouse-20-40-10-2-1-even-1	10	2047	optimal
+warehouse-20-40-10-2-1-even-1	30	6427	optimal
+warehouse-20-40-10-2-1-even-1	90	19091	optimal
+warehouse-20-40-10-2-1-even-1	300	60111	at least
+warehouse-20-40-10-2-1-even-2	10	2279	optimal
+warehouse-20-40-10-2-1-even-2	30	5619	optimal
+warehouse-20-40-10-2-1-even-2	90	17359	optimal
+warehouse-20-40-10-2-1-even-2	300	58161	at least
+warehouse-20-40-10-2-2-even-1	10	2250	optimal
+warehouse-20-40-10-2-2-even-1	30	7272	optimal
+warehouse-20-40-10-2-2-even-1	90	20818	optimal
+warehouse-20-40-10-2-2-even-1	300	67293	at least
+warehouse-20-40-10-2-2-even-1	1000	218827	at least
+warehouse-20-40-10-2-2-even-2	10	2670	optimal
+warehouse-20-40-10-2-2-even-2	30	6691	optimal
+warehouse-20-40-10-2-2-even-2	90	19691	optimal
+warehouse-20-40-10-2-2-even-2	300	68106	at least
+warehouse-20-40-10-2-2-even-2	1000	220792	at least

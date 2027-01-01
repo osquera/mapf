@@ -117,10 +117,22 @@ describe('validatePathOnMap', () => {
 		width: 4,
 		height: 4,
 		tiles: new Uint8Array([
-			1, 1, 1, 1,
-			1, 0, 0, 1, // blocked in middle
-			1, 1, 1, 1,
-			1, 1, 1, 1
+			1,
+			1,
+			1,
+			1,
+			1,
+			0,
+			0,
+			1, // blocked in middle
+			1,
+			1,
+			1,
+			1,
+			1,
+			1,
+			1,
+			1
 		])
 	};
 
@@ -168,8 +180,20 @@ describe('validatePathOnMap', () => {
 describe('validateNoVertexCollisions', () => {
 	it('accepts paths with no collisions', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }] },
-			{ steps: [{ x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }] }
+			{
+				steps: [
+					{ x: 0, y: 0 },
+					{ x: 1, y: 0 },
+					{ x: 2, y: 0 }
+				]
+			},
+			{
+				steps: [
+					{ x: 0, y: 2 },
+					{ x: 1, y: 2 },
+					{ x: 2, y: 2 }
+				]
+			}
 		];
 		const errors = validateNoVertexCollisions(paths);
 		expect(errors).toHaveLength(0);
@@ -177,8 +201,18 @@ describe('validateNoVertexCollisions', () => {
 
 	it('detects vertex collision', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
-			{ steps: [{ x: 2, y: 0 }, { x: 1, y: 0 }] } // Both at (1,0) at t=1
+			{
+				steps: [
+					{ x: 0, y: 0 },
+					{ x: 1, y: 0 }
+				]
+			},
+			{
+				steps: [
+					{ x: 2, y: 0 },
+					{ x: 1, y: 0 }
+				]
+			} // Both at (1,0) at t=1
 		];
 		const errors = validateNoVertexCollisions(paths);
 		expect(errors).toHaveLength(1);
@@ -190,8 +224,18 @@ describe('validateNoVertexCollisions', () => {
 describe('validateNoEdgeCollisions', () => {
 	it('accepts paths with no edge collisions', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
-			{ steps: [{ x: 0, y: 1 }, { x: 1, y: 1 }] }
+			{
+				steps: [
+					{ x: 0, y: 0 },
+					{ x: 1, y: 0 }
+				]
+			},
+			{
+				steps: [
+					{ x: 0, y: 1 },
+					{ x: 1, y: 1 }
+				]
+			}
 		];
 		const errors = validateNoEdgeCollisions(paths);
 		expect(errors).toHaveLength(0);
@@ -199,8 +243,18 @@ describe('validateNoEdgeCollisions', () => {
 
 	it('detects edge collision (swap)', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }, // Moving right
-			{ steps: [{ x: 1, y: 0 }, { x: 0, y: 0 }] } // Moving left - SWAP!
+			{
+				steps: [
+					{ x: 0, y: 0 },
+					{ x: 1, y: 0 }
+				]
+			}, // Moving right
+			{
+				steps: [
+					{ x: 1, y: 0 },
+					{ x: 0, y: 0 }
+				]
+			} // Moving left - SWAP!
 		];
 		const errors = validateNoEdgeCollisions(paths);
 		expect(errors).toHaveLength(1);
@@ -213,13 +267,39 @@ describe('validateNoEdgeCollisions', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('validateStartsAndGoals', () => {
-	const starts: Coordinate[] = [{ x: 0, y: 0 }, { x: 3, y: 0 }];
-	const goals: Coordinate[] = [{ x: 3, y: 3 }, { x: 0, y: 3 }];
+	const starts: Coordinate[] = [
+		{ x: 0, y: 0 },
+		{ x: 3, y: 0 }
+	];
+	const goals: Coordinate[] = [
+		{ x: 3, y: 3 },
+		{ x: 0, y: 3 }
+	];
 
 	it('accepts paths with correct starts and goals', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 3, y: 3 }] },
-			{ steps: [{ x: 3, y: 0 }, { x: 2, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 1 }, { x: 0, y: 2 }, { x: 0, y: 3 }] }
+			{
+				steps: [
+					{ x: 0, y: 0 },
+					{ x: 1, y: 0 },
+					{ x: 2, y: 0 },
+					{ x: 3, y: 0 },
+					{ x: 3, y: 1 },
+					{ x: 3, y: 2 },
+					{ x: 3, y: 3 }
+				]
+			},
+			{
+				steps: [
+					{ x: 3, y: 0 },
+					{ x: 2, y: 0 },
+					{ x: 1, y: 0 },
+					{ x: 0, y: 0 },
+					{ x: 0, y: 1 },
+					{ x: 0, y: 2 },
+					{ x: 0, y: 3 }
+				]
+			}
 		];
 		const errors = validateStartsAndGoals(paths, starts, goals);
 		expect(errors).toHaveLength(0);
@@ -227,7 +307,12 @@ describe('validateStartsAndGoals', () => {
 
 	it('rejects path with wrong start', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 1, y: 1 }, { x: 2, y: 1 }] } // Wrong start!
+			{
+				steps: [
+					{ x: 1, y: 1 },
+					{ x: 2, y: 1 }
+				]
+			} // Wrong start!
 		];
 		const errors = validateStartsAndGoals(paths, [{ x: 0, y: 0 }], [{ x: 2, y: 1 }]);
 		expect(errors).toHaveLength(1);
@@ -236,7 +321,12 @@ describe('validateStartsAndGoals', () => {
 
 	it('rejects path with wrong goal', () => {
 		const paths: Path[] = [
-			{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }] } // Wrong goal!
+			{
+				steps: [
+					{ x: 0, y: 0 },
+					{ x: 1, y: 0 }
+				]
+			} // Wrong goal!
 		];
 		const errors = validateStartsAndGoals(paths, [{ x: 0, y: 0 }], [{ x: 5, y: 5 }]);
 		expect(errors).toHaveLength(1);
@@ -258,13 +348,31 @@ describe('validateSolution', () => {
 	it('validates a correct solution', () => {
 		const solution: Solution = {
 			paths: [
-				{ steps: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }] },
-				{ steps: [{ x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }] }
+				{
+					steps: [
+						{ x: 0, y: 0 },
+						{ x: 1, y: 0 },
+						{ x: 2, y: 0 }
+					]
+				},
+				{
+					steps: [
+						{ x: 0, y: 2 },
+						{ x: 1, y: 2 },
+						{ x: 2, y: 2 }
+					]
+				}
 			],
 			cost: 4
 		};
-		const starts = [{ x: 0, y: 0 }, { x: 0, y: 2 }];
-		const goals = [{ x: 2, y: 0 }, { x: 2, y: 2 }];
+		const starts = [
+			{ x: 0, y: 0 },
+			{ x: 0, y: 2 }
+		];
+		const goals = [
+			{ x: 2, y: 0 },
+			{ x: 2, y: 2 }
+		];
 
 		const result = validateSolution(solution, map, starts, goals);
 		expect(result.valid).toBe(true);
@@ -274,17 +382,71 @@ describe('validateSolution', () => {
 	it('detects multiple issues in invalid solution', () => {
 		const solution: Solution = {
 			paths: [
-				{ steps: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }, // Diagonal move!
-				{ steps: [{ x: 3, y: 0 }, { x: 1, y: 1 }] } // Diagonal + collision at (1,1)!
+				{
+					steps: [
+						{ x: 0, y: 0 },
+						{ x: 1, y: 1 }
+					]
+				}, // Diagonal move!
+				{
+					steps: [
+						{ x: 3, y: 0 },
+						{ x: 1, y: 1 }
+					]
+				} // Diagonal + collision at (1,1)!
 			],
 			cost: 2
 		};
-		const starts = [{ x: 0, y: 0 }, { x: 3, y: 0 }];
-		const goals = [{ x: 1, y: 1 }, { x: 1, y: 1 }]; // Both going to same goal
+		const starts = [
+			{ x: 0, y: 0 },
+			{ x: 3, y: 0 }
+		];
+		const goals = [
+			{ x: 1, y: 1 },
+			{ x: 1, y: 1 }
+		]; // Both going to same goal
 
 		const result = validateSolution(solution, map, starts, goals);
 		expect(result.valid).toBe(false);
 		// Should have: 2 diagonal moves + 1 vertex collision
 		expect(result.errors.length).toBeGreaterThanOrEqual(3);
+	});
+
+	it.each([
+		['no paths', 0, 1, 1, 0],
+		['a missing path', 1, 2, 2, 1],
+		['an extra path', 2, 1, 1, 1],
+		['fewer goals than starts', 2, 2, 1, 1]
+	])('rejects %s', (_name, pathCount, startCount, goalCount, agentIndex) => {
+		const cells = [
+			{ x: 0, y: 0 },
+			{ x: 3, y: 3 }
+		];
+		const solution: Solution = {
+			paths: cells.slice(0, pathCount).map((cell) => ({ steps: [cell] })),
+			cost: 0
+		};
+
+		const result = validateSolution(
+			solution,
+			map,
+			cells.slice(0, startCount),
+			cells.slice(0, goalCount)
+		);
+		expect(result.valid).toBe(false);
+		expect(result.errors).toHaveLength(1);
+		expect(result.errors[0]).toMatchObject({ type: 'path_count_mismatch', agentIndex });
+	});
+
+	it('reports an empty path among several agents without crashing', () => {
+		const cells = [
+			{ x: 0, y: 0 },
+			{ x: 3, y: 3 }
+		];
+		const solution: Solution = { paths: [{ steps: [cells[0]] }, { steps: [] }], cost: 0 };
+
+		const result = validateSolution(solution, map, cells, cells);
+		expect(result.valid).toBe(false);
+		expect(result.errors.map((e) => e.type)).toEqual(['empty_path']);
 	});
 });

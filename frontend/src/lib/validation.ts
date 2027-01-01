@@ -12,7 +12,8 @@ export type ValidationErrorType =
 	| 'invalid_goal'
 	| 'vertex_collision'
 	| 'edge_collision'
-	| 'empty_path';
+	| 'empty_path'
+	| 'path_count_mismatch';
 
 /** A validation error with details */
 export interface ValidationError {
@@ -73,11 +74,7 @@ export function validatePathCardinal(path: Path, agentIndex: number): Validation
 /**
  * Validate that a path stays within map bounds and on passable cells.
  */
-export function validatePathOnMap(
-	path: Path,
-	agentIndex: number,
-	map: GridMap
-): ValidationError[] {
+export function validatePathOnMap(path: Path, agentIndex: number, map: GridMap): ValidationError[] {
 	const errors: ValidationError[] = [];
 
 	for (let t = 0; t < path.steps.length; t++) {
@@ -124,6 +121,7 @@ export function validateNoVertexCollisions(paths: Path[]): ValidationError[] {
 
 		for (let agent = 0; agent < paths.length; agent++) {
 			const path = paths[agent];
+			if (path.steps.length === 0) continue; // reported as empty_path
 			// If path ended, agent stays at last position
 			const pos = t < path.steps.length ? path.steps[t] : path.steps[path.steps.length - 1];
 			const key = `${pos.x},${pos.y}`;
@@ -159,12 +157,17 @@ export function validateNoEdgeCollisions(paths: Path[]): ValidationError[] {
 			for (let j = i + 1; j < paths.length; j++) {
 				const pathI = paths[i];
 				const pathJ = paths[j];
+				if (pathI.steps.length === 0 || pathJ.steps.length === 0) continue;
 
 				// Get positions at t and t+1 for both agents
-				const posI_t = t < pathI.steps.length ? pathI.steps[t] : pathI.steps[pathI.steps.length - 1];
-				const posI_t1 = t + 1 < pathI.steps.length ? pathI.steps[t + 1] : pathI.steps[pathI.steps.length - 1];
-				const posJ_t = t < pathJ.steps.length ? pathJ.steps[t] : pathJ.steps[pathJ.steps.length - 1];
-				const posJ_t1 = t + 1 < pathJ.steps.length ? pathJ.steps[t + 1] : pathJ.steps[pathJ.steps.length - 1];
+				const posI_t =
+					t < pathI.steps.length ? pathI.steps[t] : pathI.steps[pathI.steps.length - 1];
+				const posI_t1 =
+					t + 1 < pathI.steps.length ? pathI.steps[t + 1] : pathI.steps[pathI.steps.length - 1];
+				const posJ_t =
+					t < pathJ.steps.length ? pathJ.steps[t] : pathJ.steps[pathJ.steps.length - 1];
+				const posJ_t1 =
+					t + 1 < pathJ.steps.length ? pathJ.steps[t + 1] : pathJ.steps[pathJ.steps.length - 1];
 
 				// Check if they swap (edge collision)
 				if (
@@ -197,7 +200,8 @@ export function validateStartsAndGoals(
 ): ValidationError[] {
 	const errors: ValidationError[] = [];
 
-	for (let i = 0; i < paths.length; i++) {
+	const agentCount = Math.min(paths.length, starts.length, goals.length);
+	for (let i = 0; i < agentCount; i++) {
 		const path = paths[i];
 		if (path.steps.length === 0) continue;
 
@@ -229,9 +233,30 @@ export function validateStartsAndGoals(
 }
 
 /**
+ * Validate that there is exactly one path per agent.
+ */
+export function validatePathCount(
+	paths: Path[],
+	starts: Coordinate[],
+	goals: Coordinate[]
+): ValidationError[] {
+	if (paths.length === starts.length && paths.length === goals.length) return [];
+
+	return [
+		{
+			type: 'path_count_mismatch',
+			// First index that lacks a path, start or goal
+			agentIndex: Math.min(paths.length, starts.length, goals.length),
+			details: `Solution has ${paths.length} paths for ${starts.length} starts and ${goals.length} goals`
+		}
+	];
+}
+
+/**
  * Fully validate a MAPF solution.
  *
  * Checks:
+ * 0. There is exactly one path per agent (nothing else is checked if not)
  * 1. All moves are cardinal (N/S/E/W) or wait
  * 2. All positions are within bounds and on passable cells
  * 3. Paths start and end at correct positions
@@ -244,7 +269,9 @@ export function validateSolution(
 	starts: Coordinate[],
 	goals: Coordinate[]
 ): ValidationResult {
-	const errors: ValidationError[] = [];
+	// Without one path per agent, the checks below can't be matched to agents
+	const errors = validatePathCount(solution.paths, starts, goals);
+	if (errors.length > 0) return { valid: false, errors };
 
 	// Validate each path individually
 	for (let i = 0; i < solution.paths.length; i++) {

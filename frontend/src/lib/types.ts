@@ -14,13 +14,8 @@ export interface Path {
 /** Result of solving a MAPF instance */
 export interface Solution {
 	paths: Path[];
+	/** Sum of costs, see cost.ts */
 	cost: number;
-}
-
-/** Statistics from a solver run */
-export interface SolverStats {
-	nodesExpanded: number;
-	timeUs: number;
 }
 
 /** A parsed MovingAI map */
@@ -50,13 +45,13 @@ export interface Scenario {
 	entries: ScenarioEntry[];
 }
 
-/** Solver status during execution */
-export type SolverStatus = 'idle' | 'running' | 'success' | 'error' | 'timeout';
+export interface Agent {
+	start: Coordinate;
+	goal: Coordinate;
+}
 
-/** Result from running a solver */
-export interface SolverResult {
-	status: SolverStatus;
-	solution?: Solution;
-	stats?: SolverStats;
-	error?: string;
+/** What a solver has to solve */
+export interface Problem {
+	map: GridMap;
+	agents: Agent[];
 }

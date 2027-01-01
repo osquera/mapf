@@ -1,0 +1,9 @@
+[package]
+name = "mapf-optimal"
+version = "0.1.0"
+edition = "2021"
+description = "Finds the lowest possible costs of the arena's levels"
+
+[dependencies]
+anyhow = "1"
+mapf-core = { path = "../mapf-core" }

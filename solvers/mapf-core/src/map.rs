@@ -63,23 +63,15 @@ impl GridMap {
             if let Some(rest) = line.strip_prefix("type ") {
                 map_type = Some(rest.trim());
             } else if let Some(rest) = line.strip_prefix("height ") {
-                height = Some(
-                    rest.trim()
-                        .parse()
-                        .map_err(|_| MapError::InvalidHeader {
-                            field: "height",
-                            value: rest.to_string(),
-                        })?,
-                );
+                height = Some(rest.trim().parse().map_err(|_| MapError::InvalidHeader {
+                    field: "height",
+                    value: rest.to_string(),
+                })?);
             } else if let Some(rest) = line.strip_prefix("width ") {
-                width = Some(
-                    rest.trim()
-                        .parse()
-                        .map_err(|_| MapError::InvalidHeader {
-                            field: "width",
-                            value: rest.to_string(),
-                        })?,
-                );
+                width = Some(rest.trim().parse().map_err(|_| MapError::InvalidHeader {
+                    field: "width",
+                    value: rest.to_string(),
+                })?);
             }
         }
 
@@ -116,7 +108,11 @@ impl GridMap {
             });
         }
 
-        Ok(Self { width, height, tiles })
+        Ok(Self {
+            width,
+            height,
+            tiles,
+        })
     }
 
     fn char_to_tile(ch: char) -> Tile {
@@ -169,8 +165,18 @@ impl GridMap {
         }
         let tiles = data
             .iter()
-            .map(|&b| if b != 0 { Tile::Passable } else { Tile::Blocked })
+            .map(|&b| {
+                if b != 0 {
+                    Tile::Passable
+                } else {
+                    Tile::Blocked
+                }
+            })
             .collect();
-        Some(Self { width, height, tiles })
+        Some(Self {
+            width,
+            height,
+            tiles,
+        })
     }
 }

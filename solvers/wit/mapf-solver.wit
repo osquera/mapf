@@ -1,69 +1,68 @@
 /// MAPF Solver Interface (WIT Component Model)
 ///
-/// This defines the contract that all uploaded MAPF solvers must implement.
-/// Both browser (via jco) and server (via wasmtime) use this interface.
+/// The contract that all uploaded MAPF solvers must implement. The server calls
+/// `solve` once per level, each time on a fresh copy of the solver, with no access
+/// to files or the network.
+///
+/// Limits per level: 30 billion instructions, 512 MB of memory, and 30 seconds
+/// including the time to load the solver. Solvers get one thread and no GPU. The
+/// instruction count, and so the score, doesn't depend on the server's hardware.
+///
+/// Every run is identical. Random numbers are the same each time, and the clock counts
+/// instructions: 1 billion is 1 second.
+///
+/// Changes that would break existing solvers get a new version number.
 
-package mapf:solver@0.1.0;
+package mapf:solver@0.2.0;
 
-/// Core types for MAPF problems and solutions.
+/// Core types for MAPF problems.
 interface types {
-    /// A 2D coordinate on the grid.
+    /// A cell of the grid. `x` counts from the left and `y` from the top, both
+    /// from 0.
     record coordinate {
         x: u32,
         y: u32,
     }
 
-    /// A path is a sequence of coordinates (including start and goal).
+    /// An agent's cell at every timestep, from its start to its goal.
+    ///
+    /// - In each timestep an agent moves one cell up, down, left or right, or
+    ///   waits by repeating its cell.
+    /// - Two agents may never be in the same cell at the same time, or swap cells
+    ///   in one timestep. An agent may enter a cell that another one leaves in the
+    ///   same timestep.
+    /// - Paths can have different lengths. An agent whose path has ended stays at
+    ///   its goal, where others can still collide with it.
     record path {
-        /// Ordered list of coordinates from start to goal.
+        /// Never empty: an agent that starts at its goal has one step.
         steps: list<coordinate>,
-    }
-
-    /// Result of solving a MAPF instance.
-    record solution {
-        /// One path per agent, in the same order as the input.
-        paths: list<path>,
-        /// Total cost (sum of path lengths or makespan, depending on metric).
-        cost: u64,
-    }
-
-    /// Statistics from a solver run.
-    record stats {
-        /// Nodes expanded during search.
-        nodes-expanded: u64,
-        /// Time spent in microseconds.
-        time-us: u64,
     }
 }
 
 /// The solver interface that WASM modules must export.
 interface solver {
-    use types.{coordinate, solution, stats};
+    use types.{coordinate, path};
 
     /// Solve a MAPF instance.
     ///
     /// Arguments:
-    /// - `map-data`: Flat byte array (row-major). 1 = passable, 0 = blocked.
+    /// - `map-data`: One byte per cell, row by row. 1 = passable, 0 = blocked. Cell
+    ///   `{x, y}` is at index `y * width + x`.
     /// - `width`: Map width.
     /// - `height`: Map height.
-    /// - `starts`: Start position for each agent.
-    /// - `goals`: Goal position for each agent.
+    /// - `starts`: Start position for each agent, all different and passable.
+    /// - `goals`: Goal position for each agent in the same order, all different and
+    ///   passable. An agent may start at its goal.
     ///
-    /// Returns a solution or an error message.
+    /// Returns exactly one path per agent, in the same order as the input, or an
+    /// error message if the solver gives up.
     solve: func(
         map-data: list<u8>,
         width: u32,
         height: u32,
         starts: list<coordinate>,
         goals: list<coordinate>,
-    ) -> result<solution, string>;
-
-    /// Get statistics from the last solve call.
-    /// Returns None if solve hasn't been called.
-    get-stats: func() -> option<stats>;
-
-    /// Solver name and version for display.
-    info: func() -> string;
+    ) -> result<list<path>, string>;
 }
 
 /// World that solvers export.

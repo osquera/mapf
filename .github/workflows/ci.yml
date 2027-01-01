@@ -20,19 +20,46 @@ jobs:
             - uses: actions/checkout@v4
 
             - name: Install Rust toolchain
-              uses: dtolnay/rust-action@stable
+              uses: dtolnay/rust-toolchain@stable
 
             - name: Cache cargo
               uses: Swatinem/rust-cache@v2
 
             - name: Run tests
-              run: cargo test --workspace --all-features
+              run: cargo test --workspace
 
             - name: Check formatting
               run: cargo fmt --all -- --check
 
             - name: Clippy
               run: cargo clippy --workspace --all-features -- -D warnings
+
+    # ─────────────────────────────────────────────────────────────────────────────
+    # Backend: E2E tests
+    # ─────────────────────────────────────────────────────────────────────────────
+    backend-e2e:
+        name: Backend E2E
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:16-alpine
+                env:
+                    POSTGRES_HOST_AUTH_METHOD: trust
+                ports:
+                    - 5432:5432
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Install Rust toolchain
+              uses: dtolnay/rust-toolchain@stable
+
+            - name: Cache cargo
+              uses: Swatinem/rust-cache@v2
+
+            - name: Run E2E tests
+              run: cargo test --release --locked -p mapf-server --features e2e --test e2e
+              env:
+                  E2E_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
 
     # ─────────────────────────────────────────────────────────────────────────────
     # Rust: WASM build
@@ -44,7 +71,7 @@ jobs:
             - uses: actions/checkout@v4
 
             - name: Install Rust toolchain
-              uses: dtolnay/rust-action@stable
+              uses: dtolnay/rust-toolchain@stable
               with:
                   targets: wasm32-unknown-unknown
 
@@ -57,8 +84,8 @@ jobs:
             - name: Build WASM (mapf-core)
               run: wasm-pack build solvers/mapf-core --target web
 
-            - name: Build WASM (mapf-astar)
-              run: wasm-pack build solvers/mapf-astar --target web
+            - name: Build WASM (mapf-lacam)
+              run: wasm-pack build solvers/mapf-lacam --target web
 
     # ─────────────────────────────────────────────────────────────────────────────
     # Frontend: lint + unit tests
@@ -96,8 +123,8 @@ jobs:
     # ─────────────────────────────────────────────────────────────────────────────
     frontend-e2e:
         name: Frontend E2E
-        runs-on: ubuntu-latest
-        needs: [rust-wasm] # needs WASM artifacts
+        # Playwright 1.57 has no browsers for Ubuntu 26.04, which is the latest
+        runs-on: ubuntu-24.04
         defaults:
             run:
                 working-directory: frontend
@@ -113,6 +140,17 @@ jobs:
 
             - name: Install dependencies
               run: npm ci
+
+            - name: Install Rust toolchain
+              uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: wasm32-unknown-unknown
+
+            - name: Install wasm-pack
+              run: cargo install wasm-pack
+
+            - name: Build the built-in solver
+              run: wasm-pack build ../solvers/mapf-lacam --target web --out-dir ../../frontend/static/wasm
 
             - name: Install Playwright browsers
               run: npx playwright install --with-deps chromium
@@ -131,10 +169,10 @@ jobs:
             - uses: actions/checkout@v4
 
             - name: Install Rust toolchain
-              uses: dtolnay/rust-action@stable
+              uses: dtolnay/rust-toolchain@stable
 
             - name: Cache cargo
               uses: Swatinem/rust-cache@v2
 
             - name: Run benchmark fixtures
-              run: cargo test --package mapf-astar --test astar_tests -- --nocapture
+              run: cargo test --package mapf-lacam -- --nocapture

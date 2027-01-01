@@ -1,6 +1,7 @@
-# mapf.dev — MAPF Arena
+# mapf.dev
 
-A competitive arena for Multi-Agent Path Finding (MAPF) solvers with hybrid frontend/backend architecture.
+An open benchmark for multi-agent path finding (MAPF): every solver runs on the same levels, on the same
+server and with the same limits.
 
 **Frontend**: Cloudflare Pages (browser smoke tests)  
 **Backend**: Hetzner server (deterministic verification with wasmtime)
@@ -21,11 +22,21 @@ task dev              # Frontend only (port 5173)
 task dev:backend      # Backend only (port 3000)
 ```
 
+Before you push:
+
+```bash
+task format           # Format all code
+task check            # Formatting, lint and types, like GitHub checks them
+```
+
+Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fedora
+`sudo dnf install rustfmt clippy`.
+
 ## Architecture
 
 ### Frontend (Cloudflare Pages)
 - **SvelteKit** app with browser-based WASM execution for built-in solver
-- **Built-in solver** runs in browser using wasm-bindgen (reference A* implementation)
+- **Built-in solver** runs in browser using wasm-bindgen (LaCAM)
 - **Custom solvers** upload directly to backend (Cloudflare can't run JCO)
 - **MapViewer** component for visualizing solutions
 - **No node:fs or JCO** - fully compatible with Cloudflare Pages edge runtime
@@ -34,7 +45,7 @@ task dev:backend      # Backend only (port 3000)
 - **Axum** web server with PostgreSQL database
 - **Wasmtime** executes WASM with instruction counting (fuel metering)
 - **Validation** ported from TypeScript (cardinal moves, collision detection)
-- **API key auth** for leaderboard submissions
+- **Sign-in with GitHub, ORCID or email**, and API keys for submitting from scripts
 - **Deterministic benchmarking** - precise instruction counts, not wall-clock time
 
 ## Project Structure
@@ -45,7 +56,7 @@ task dev:backend      # Backend only (port 3000)
 │   │   ├── main.rs              # Axum server setup
 │   │   ├── executor.rs          # Wasmtime WASM execution
 │   │   ├── validation.rs        # MAPF solution validation
-│   │   ├── auth.rs              # API key authentication
+│   │   ├── auth.rs              # Sessions and API keys
 │   │   ├── db.rs                # Database models & queries
 │   │   └── api/                 # HTTP endpoints
 │   ├── migrations/              # SQL migrations
@@ -59,7 +70,7 @@ task dev:backend      # Backend only (port 3000)
 │   │   │   ├── parser.ts        # MovingAI format parser
 │   │   │   └── validation.ts    # Browser validation
 │   │   └── routes/
-│   │       ├── arena/           # Solver arena UI
+│   │       ├── playground/      # Watch solvers work on a level
 │   │       ├── upload/          # Solver upload page
 │   │       └── leaderboard/     # Rankings
 │   └── static/
@@ -68,7 +79,8 @@ task dev:backend      # Backend only (port 3000)
 ├── solvers/
 │   ├── wit/mapf-solver.wit      # WASM Component Model contract
 │   ├── mapf-core/               # Shared Rust types
-│   └── mapf-astar/              # Reference A* solver
+│   └── mapf-lacam/              # Built-in solver, runs in the browser
+├── starters/                    # Solvers to build on, in Rust and C++
 ├── maps/
 │   └── mapf-map/                # MovingAI benchmark maps
 │       └── scen-even/           # Scenario files
@@ -89,11 +101,10 @@ task dev:backend      # Backend only (port 3000)
 ### Public
 - `GET /health` - Health check
 - `POST /api/verify` - Test WASM solver (no auth)
-- `GET /api/leaderboard?map_name=...&limit=100` - Get rankings
+- `GET /api/leaderboard?suite=all&sort=score` - Get rankings (see [backend/README.md](backend/README.md))
 
 ### Authenticated (requires `Authorization: Bearer <api_key>`)
-- `POST /api/auth/register` - Create user + API key
-- `POST /api/submit` - Submit solver to leaderboard
+- `POST /api/submit` - Submit solver to a suite of levels
 
 ## Database Setup
 
@@ -120,8 +131,11 @@ solve: func(
     height: u32,
     starts: list<coordinate>,
     goals: list<coordinate>,
-) -> result<solution, string>
+) -> result<list<path>, string>
 ```
+
+That file also has the rules for paths and the limits. To write a solver, begin
+with one of the [starter projects](starters/README.md) in Rust and C++.
 
 Dual execution:
 - **Browser**: Built-in solver runs with wasm-bindgen (wasm-pack output)
@@ -164,5 +178,6 @@ See [.github/copilot-instructions.md](.github/copilot-instructions.md) for full 
 
 ## License
 
-MIT
+[AGPL-3.0](LICENSE): anyone who hosts a modified version must share their source code too.
+The [starter projects](starters/README.md) are under the MIT license, so solvers can have any license.
 

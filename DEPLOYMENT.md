@@ -1,12 +1,16 @@
-# Deploying to Hetzner Server
+# Deploying mapf.dev
 
-This guide covers deploying the MAPF backend to your Hetzner dedicated server.
+The website runs on Cloudflare Pages. This guide puts the backend on a Linux server of
+your own.
 
 ## Prerequisites
 
-- Hetzner server with Ubuntu 22.04+ or Debian 11+
+- An x86 server with Ubuntu 24.04 or newer, 2 cores and 8 GB of memory. The speed score
+  counts instructions, so a faster CPU only shortens the queue
 - SSH access
-- Domain name pointing to server (optional but recommended)
+- A DNS record for `api.mapf.dev` that points to the server. In Cloudflare, set it to
+  "DNS only". Otherwise the sign-in limits see Cloudflare's addresses instead of the
+  users'
 
 ## Server Setup
 
@@ -19,13 +23,10 @@ ssh user@your-server.com
 # Update system
 sudo apt update && sudo apt upgrade -y
 
-# Install Docker
+# Install Docker, which includes Docker Compose
 curl -fsSL https://get.docker.com -o get-docker.sh
 sudo sh get-docker.sh
 sudo usermod -aG docker $USER
-
-# Install Docker Compose
-sudo apt install docker-compose-plugin
 
 # Logout and login for docker group to take effect
 exit
@@ -54,7 +55,6 @@ docker save mapf-server:latest | gzip > mapf-server.tar.gz
 # Transfer to server
 scp mapf-server.tar.gz user@your-server.com:/opt/mapf/
 scp backend/docker-compose.yml user@your-server.com:/opt/mapf/
-scp backend/migrations user@your-server.com:/opt/mapf/ -r
 ```
 
 On the server:
@@ -65,32 +65,59 @@ cd /opt/mapf
 # Load Docker image
 docker load < mapf-server.tar.gz
 
-# Create .env file
-cat > .env << 'EOF'
-DATABASE_URL=postgres://mapf:CHANGE_ME_PASSWORD@postgres/mapf_arena
-SERVER_HOST=0.0.0.0
-SERVER_PORT=3000
-RUST_LOG=info,mapf_server=debug
-CORS_ALLOWED_ORIGINS=https://mapf.dev,https://your-domain.com
-MAX_WASM_SIZE_MB=10
-SOLVER_TIMEOUT_SECS=30
-SOLVER_INSTRUCTION_LIMIT=10000000000
+# Create .env with a random database password. Never commit this file
+cat > .env << EOF
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+CORS_ALLOWED_ORIGINS=https://mapf.dev
 EOF
-
-# Edit .env and change the database password
-nano .env
+chmod 600 .env
 ```
 
-### 4. Start Services
+### 4. Install gVisor
+
+Solvers run in [gVisor](https://gvisor.dev), which keeps them away from the
+server's Linux kernel. Compose refuses to start the runner without it. Install
+`runsc` with [their instructions](https://gvisor.dev/docs/user_guide/install/), then
+register it with Docker:
+
+```bash
+# The runner and the worker talk through a socket that the runner creates
+sudo runsc install -- --host-uds=create
+sudo systemctl restart docker
+
+# Should print "Starting gVisor..."
+docker run --rm --runtime=runsc --cap-add SYSLOG debian:bookworm-slim dmesg
+```
+
+Security fixes arrive through normal package updates (`apt upgrade`).
+
+### 5. Create the Secret Maps
+
+Submissions are also run on secret maps, to detect memorised answers. Create them once,
+directly on the server:
+
+```bash
+cd /opt/mapf
+
+# 10001 is the user inside the container
+sudo install -d -o 10001 -g 10001 -m 700 secret-maps
+docker run --rm --network none -e DATABASE_URL=postgres://unused \
+  -v /opt/mapf/secret-maps:/secret-maps \
+  mapf-server:latest /app/mapf-server generate-secret-maps /secret-maps
+```
+
+Keep a private backup, and never commit or share them.
+
+### 6. Start Services
 
 ```bash
 cd /opt/mapf
 
 # Start PostgreSQL and backend
-docker-compose up -d
+docker compose up -d
 
 # Check logs
-docker-compose logs -f
+docker compose logs -f
 
 # Verify health
 curl http://localhost:3000/health
@@ -116,6 +143,9 @@ Add configuration:
 server {
     listen 80;
     server_name api.mapf.dev;  # Change to your domain
+
+    # Solver uploads: MAX_WASM_SIZE_MB plus 4 MB for the map (nginx defaults to 1 MB)
+    client_max_body_size 14m;
 
     location / {
         proxy_pass http://localhost:3000;
@@ -172,7 +202,7 @@ sudo nano /etc/systemd/system/mapf-server.service
 
 ```ini
 [Unit]
-Description=MAPF Arena Backend
+Description=mapf.dev backend
 After=network.target postgresql.service
 
 [Service]
@@ -180,10 +210,12 @@ Type=simple
 User=mapf
 Group=mapf
 WorkingDirectory=/opt/mapf
-Environment="DATABASE_URL=postgres://mapf:password@localhost/mapf_arena"
+Environment="DATABASE_URL=postgres://mapf:YOUR_PASSWORD@localhost/mapf_arena"
+# Copy maps/mapf-map from the repo here
+Environment="MAPS_DIR=/opt/mapf/maps"
 Environment="SERVER_PORT=3000"
 Environment="RUST_LOG=info,mapf_server=debug"
-ExecStart=/opt/mapf/mapf-server
+ExecStart=/opt/mapf/mapf-server serve
 Restart=always
 RestartSec=5
 
@@ -191,13 +223,79 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
+This setup doesn't use gVisor, so prefer Docker Compose if anyone can upload
+solvers.
+
+Uploaded solvers are handled by two more services: a worker, which knows the
+secrets, and a runner, which executes the solvers and must know none.
+
+Create `/etc/systemd/system/mapf-worker.service` as a copy of the file above, with
+these changes under `[Service]`:
+
+```ini
+ExecStart=/opt/mapf/mapf-server worker
+# Created once with: mapf-server generate-secret-maps /opt/mapf/secret-maps
+Environment="SECRET_MAPS_DIR=/opt/mapf/secret-maps"
+Environment="RUNNER_SOCKET=/run/mapf-runner/runner.sock"
+MemoryMax=2G
+```
+
+Keep secrets readable only by the `mapf` user, and create a user for the runner:
+
+```bash
+sudo chown -R mapf:mapf /opt/mapf/secret-maps && sudo chmod 700 /opt/mapf/secret-maps
+sudo chmod 600 /etc/systemd/system/mapf-server.service /etc/systemd/system/mapf-worker.service
+sudo useradd --system --shell /usr/sbin/nologin mapf-runner
+sudo nano /etc/systemd/system/mapf-runner.service
+```
+
+```ini
+[Unit]
+Description=mapf.dev solver runner
+
+[Service]
+User=mapf-runner
+Group=mapf-runner
+ExecStart=/opt/mapf/mapf-server runner
+Environment="RUNNER_SOCKET=/run/mapf-runner/runner.sock"
+RuntimeDirectory=mapf-runner
+Restart=always
+RestartSec=5
+
+# Never give it a network, passwords or secret maps
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/opt/mapf/secret-maps -/opt/mapf/.env
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+
+# At most one core. To reserve a specific one, use e.g. AllowedCPUs=1
+CPUQuota=100%
+MemoryMax=2G
+MemorySwapMax=0
+TasksMax=256
+# If a solver uses too much memory, stop only that solver
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target
+```
+
+It is best to run the worker and the runner on a machine of their own, so that not
+even a hole in the Linux kernel leads to the website. The worker then connects to
+this server's database over a private network.
+
 Enable and start:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable mapf-server
-sudo systemctl start mapf-server
-sudo systemctl status mapf-server
+sudo systemctl enable --now mapf-server mapf-runner mapf-worker
+sudo systemctl status mapf-server mapf-runner mapf-worker
 ```
 
 ## Monitoring
@@ -206,7 +304,7 @@ sudo systemctl status mapf-server
 
 ```bash
 # Docker Compose
-docker-compose logs -f backend
+docker compose logs -f backend
 
 # Systemd
 sudo journalctl -u mapf-server -f
@@ -216,10 +314,10 @@ sudo journalctl -u mapf-server -f
 
 ```bash
 # Backup
-docker-compose exec postgres pg_dump -U mapf mapf_arena > backup.sql
+docker compose exec -T postgres pg_dump -U mapf mapf_arena > backup.sql
 
 # Restore
-docker-compose exec -T postgres psql -U mapf mapf_arena < backup.sql
+docker compose exec -T postgres psql -U mapf mapf_arena < backup.sql
 ```
 
 ## Updating
@@ -227,31 +325,63 @@ docker-compose exec -T postgres psql -U mapf mapf_arena < backup.sql
 ```bash
 cd /opt/mapf
 
-# Pull new image
-scp mapf-server.tar.gz user@your-server.com:/opt/mapf/
+# After copying the new mapf-server.tar.gz here, as in "Transfer Files"
 docker load < mapf-server.tar.gz
 
-# Restart services
-docker-compose down
-docker-compose up -d
+# Restart what changed
+docker compose up -d
 
 # Check logs
-docker-compose logs -f
+docker compose logs -f
 ```
+
+## Signing in
+
+Users sign in with GitHub, ORCID or a link we email them. Set up at least one. What
+isn't set up is just not offered. GitHub accounts and ORCID iDs are shown on the
+leaderboard.
+
+- **GitHub**: under Settings > Developer settings > OAuth apps, register an app with
+  the callback URL `https://mapf.dev/account`. Then generate a client secret.
+- **ORCID**: sign in at [orcid.org](https://orcid.org), open Developer Tools in the menu
+  under your name, and register for public API credentials with the redirect URI
+  `https://mapf.dev/account`. They are personal, free, and only for
+  [non-commercial use](https://info.orcid.org/public-client-terms-of-service/).
+
+- **Email**: sign up with a service that sends email over SMTP, such as Resend or
+  Postmark, and add the DNS records it gives you for `mapf.dev`. Without them, the emails
+  end up in spam. Special characters in the password have to be percent-encoded.
+
+Add the results to `.env`, and restart the backend:
+
+```env
+SITE_URL=https://mapf.dev
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+ORCID_CLIENT_ID=...
+ORCID_CLIENT_SECRET=...
+SMTP_URL=smtps://user:password@smtp.example.com:465
+MAIL_FROM=mapf.dev <login@mapf.dev>
+```
+
+The website and the API have to share a domain, like `mapf.dev` and `api.mapf.dev`.
+Otherwise browsers don't send the session cookie.
+
+Users have to come back to the address they started from, so redirect
+`www.mapf.dev` to `mapf.dev` if you use both.
 
 ## Frontend Configuration
 
-Update your frontend [.env](../frontend/.env):
+In the settings of the Cloudflare Pages project, add this variable for production, and
+deploy again:
 
 ```env
 VITE_BACKEND_URL=https://api.mapf.dev
 ```
 
-Rebuild and redeploy frontend to Cloudflare Pages.
-
 ## Security Checklist
 
-- [x] Change default PostgreSQL password
+- [x] Random PostgreSQL password in `.env`, readable only by you
 - [x] Enable firewall (ufw)
 - [x] Set up HTTPS with certbot
 - [x] Configure CORS for your domain only
@@ -266,20 +396,20 @@ Rebuild and redeploy frontend to Cloudflare Pages.
 
 ```bash
 # Check logs
-docker-compose logs backend
+docker compose logs backend
 
 # Check database connection
-docker-compose exec backend curl http://localhost:3000/health
+curl http://localhost:3000/health
 ```
 
 ### Database connection errors
 
 ```bash
 # Check PostgreSQL is running
-docker-compose ps
+docker compose ps
 
 # Test connection
-docker-compose exec postgres psql -U mapf -d mapf_arena -c "SELECT 1;"
+docker compose exec postgres psql -U mapf -d mapf_arena -c "SELECT 1;"
 ```
 
 ### High memory usage
@@ -288,7 +418,7 @@ docker-compose exec postgres psql -U mapf -d mapf_arena -c "SELECT 1;"
 # Check container stats
 docker stats
 
-# Adjust solver limits in .env
+# Adjust solver limits in docker-compose.yml
 # Reduce SOLVER_INSTRUCTION_LIMIT or SOLVER_TIMEOUT_SECS
 ```
 
@@ -311,24 +441,24 @@ command:
 
 ### Backend
 
-Adjust limits in `.env`:
+Adjust limits under `environment` in `docker-compose.yml`:
 
-```env
+```yaml
 # Reduce if memory constrained
-SOLVER_INSTRUCTION_LIMIT=5000000000
+SOLVER_INSTRUCTION_LIMIT: 5000000000
 
 # Reduce timeout for faster feedback
-SOLVER_TIMEOUT_SECS=15
+SOLVER_TIMEOUT_SECS: 15
 
 # Limit WASM size
-MAX_WASM_SIZE_MB=5
+MAX_WASM_SIZE_MB: 5
 ```
 
 ## Support
 
 For issues, check:
-- Backend logs: `docker-compose logs -f`
-- Database logs: `docker-compose logs postgres`
+- Backend logs: `docker compose logs -f`
+- Database logs: `docker compose logs postgres`
 - Nginx logs: `/var/log/nginx/error.log`
 
-Report bugs at: https://github.com/your-org/mapf/issues
+Report bugs at: https://github.com/osquera/mapf/issues

@@ -1,5 +1,5 @@
 # Multi-stage build for Rust backend
-FROM rust:1.76-slim AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /app
 
@@ -10,13 +10,13 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy workspace files
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY solvers ./solvers
 COPY backend ./backend
 
 # Build backend in release mode
 WORKDIR /app/backend
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # Runtime stage
 FROM debian:bookworm-slim
@@ -34,6 +34,17 @@ COPY --from=builder /app/target/release/mapf-server /app/mapf-server
 
 # Copy migrations
 COPY backend/migrations /app/migrations
+
+# Copy benchmark maps, used to run leaderboard submissions
+COPY maps/mapf-map /app/maps
+ENV MAPS_DIR=/app/maps
+
+# Nothing runs as root. The runner is a different user than the rest, and owns
+# the directory where it listens for solvers
+RUN useradd --system --uid 10001 mapf \
+    && useradd --system --uid 10002 mapf-runner \
+    && install -d -o mapf-runner -g mapf-runner /run/mapf-runner
+USER mapf
 
 # Expose port
 EXPOSE 3000

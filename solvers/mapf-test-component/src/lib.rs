@@ -7,7 +7,7 @@ generate!({
 
 use exports::mapf::solver::solver::Guest;
 // Types are generated in the root module for the package interfaces
-use mapf::solver::types::{Coordinate, Path, Solution, Stats};
+use mapf::solver::types::{Coordinate, Path};
 
 struct Component;
 
@@ -18,12 +18,12 @@ impl Guest for Component {
         _height: u32,
         starts: Vec<Coordinate>,
         goals: Vec<Coordinate>,
-    ) -> Result<Solution, String> {
+    ) -> Result<Vec<Path>, String> {
         // Simple "Wait at start" solver for testing
         // For each agent, just return a path containing the start position
-        
+
         let mut paths = Vec::new();
-        
+
         for (i, start) in starts.iter().enumerate() {
             // Check if goal is reachable (trivial check)
             if i >= goals.len() {
@@ -33,29 +33,20 @@ impl Guest for Component {
             // Just stay at start for 1 step
             paths.push(Path {
                 steps: vec![
-                    Coordinate { x: start.x, y: start.y },
-                    Coordinate { x: start.x, y: start.y } // Wait
+                    Coordinate {
+                        x: start.x,
+                        y: start.y,
+                    },
+                    Coordinate {
+                        x: start.x,
+                        y: start.y,
+                    }, // Wait
                 ],
             });
         }
 
-        Ok(Solution {
-            paths,
-            cost: 0,
-        })
-    }
-
-    fn get_stats() -> Option<Stats> {
-        Some(Stats {
-            nodes_expanded: 0,
-            time_us: 0,
-        })
-    }
-
-    fn info() -> String {
-        "Test Component Solver v0.1".to_string()
+        Ok(paths)
     }
 }
 
 export!(Component);
-
