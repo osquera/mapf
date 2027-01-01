@@ -439,7 +439,9 @@ async fn ranks_submitted_solvers() {
 
 #[tokio::test]
 async fn survives_bad_solvers() {
-    let arena = Arena::start(2, &[]).await;
+    // Low enough to be reached before the time limit, even on a busy computer
+    let limit = ("SOLVER_INSTRUCTION_LIMIT", "1000000000");
+    let arena = Arena::start(2, &[limit]).await;
     for (wasm, expected) in [
         (solver("spin"), "instruction limit"),
         (solver("hog"), "wasm trap"),

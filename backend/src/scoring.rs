@@ -124,8 +124,9 @@ mod tests {
         assert!(total(100, 1_000_000) > total(101, 1_000_000));
         assert!(total(101, 1_000_000) > total(150, 1_000_000));
         assert!(total(150, 1_000_000) > total(150, 2_000_000));
-        // Even an optimal solution that used every instruction beats no solution
+        // Solvers may use more instructions than this, but get no points for speed
         assert_eq!(total(100, 10_000_000_000).round(), 70.0);
+        assert_eq!(total(100, 30_000_000_000), 70.0);
         assert!(total(100, u64::MAX) >= 70.0);
     }
 

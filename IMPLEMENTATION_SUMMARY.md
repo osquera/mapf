@@ -290,12 +290,12 @@ task dev:fullstack
 ### Expected Metrics
 - **Browser smoke test**: 50-200ms (JCO + worker overhead)
 - **Backend verification**: 100-500ms (wasmtime + validation)
-- **Instruction count**: 10M-10B (depends on solver complexity)
+- **Instruction count**: 10M-30B (depends on solver complexity)
 
 ### Resource Limits
 - Max WASM size: 10 MB
 - Solver timeout: 30 seconds
-- Instruction limit: 10 billion (configurable)
+- Instruction limit: 30 billion (configurable)
 
 ## Support
 

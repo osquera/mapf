@@ -47,7 +47,7 @@ services:
       ORCID_CLIENT_SECRET: ${ORCID_CLIENT_SECRET:-}
       MAX_WASM_SIZE_MB: 10
       SOLVER_TIMEOUT_SECS: 30
-      SOLVER_INSTRUCTION_LIMIT: 10000000000
+      SOLVER_INSTRUCTION_LIMIT: 30000000000
     ports:
       # Only reachable through Nginx on this machine, which adds HTTPS
       - "127.0.0.1:3000:3000"
@@ -67,7 +67,7 @@ services:
       DATABASE_URL: postgres://mapf:${POSTGRES_PASSWORD}@postgres/mapf_arena
       RUST_LOG: info,mapf_server=debug
       SOLVER_TIMEOUT_SECS: 30
-      SOLVER_INSTRUCTION_LIMIT: 10000000000
+      SOLVER_INSTRUCTION_LIMIT: 30000000000
       SOLVER_MEMORY_MB: 512
       SECRET_MAPS_DIR: /secret-maps
       RUNNER_SOCKET: /run/mapf-runner/runner.sock

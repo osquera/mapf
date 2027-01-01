@@ -4,7 +4,7 @@
 /// `solve` once per level, each time on a fresh copy of the solver, with no access
 /// to files or the network.
 ///
-/// Limits per level: 10 billion instructions, 512 MB of memory, and 30 seconds
+/// Limits per level: 30 billion instructions, 512 MB of memory, and 30 seconds
 /// including the time to load the solver. Solvers get one thread and no GPU. The
 /// instruction count, and so the score, doesn't depend on the server's hardware.
 ///

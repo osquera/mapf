@@ -189,7 +189,7 @@ suite's score is the average over all its levels:
 |---|---|---|
 | Cost | 50 | lowest possible cost / achieved cost |
 | Optimal | 20 | all or nothing |
-| Speed | 30 | 28 at 1 million instructions, 22 at 10 million, 15 at 100 million, 7 at 1 billion, 0 at 10 billion |
+| Speed | 30 | 28 at 1 million instructions, 22 at 10 million, 15 at 100 million, 7 at 1 billion, 0 from 10 billion on |
 
 The lowest possible costs are in `src/bounds.tsv`, found by an exact solver
 (`solvers/mapf-optimal`). It can't solve every level. For the others, the file has a

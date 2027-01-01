@@ -88,7 +88,7 @@
 		{@render heading('limits')}
 		<ul>
 			<li>
-				Per level: 10 billion instructions, 512 MB of memory, and 30 seconds including the time to
+				Per level: 30 billion instructions, 512 MB of memory, and 30 seconds including the time to
 				load the solver.
 			</li>
 			<li>One thread and no GPU. 128-bit SIMD instructions work.</li>
@@ -118,10 +118,11 @@
 		{@render heading('score')}
 		<p>
 			Each solved level gives up to 100 points: 50 for cost, 20 if the cost is the lowest possible,
-			and 30 for using few instructions. On some hard levels, nobody knows the lowest possible cost.
-			There the cost is compared with one that no solution can be below, and the other 80 points
-			count as 100, unless a solution reaches it. Cost is the sum over all agents of the timestep at
-			which they reach their goal for good, including time spent waiting.
+			and 30 for using few instructions, down to 0 from 10 billion on. On some hard levels, nobody
+			knows the lowest possible cost. There the cost is compared with one that no solution can be
+			below, and the other 80 points count as 100, unless a solution reaches it. Cost is the sum
+			over all agents of the timestep at which they reach their goal for good, including time spent
+			waiting.
 		</p>
 
 		{@render heading('build')}

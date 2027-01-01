@@ -82,7 +82,7 @@ impl Config {
                 .parse()?,
             solver_timeout_secs: solver_timeout_secs()?,
             solver_instruction_limit: env::var("SOLVER_INSTRUCTION_LIMIT")
-                .unwrap_or_else(|_| "10000000000".to_string())
+                .unwrap_or_else(|_| "30000000000".to_string())
                 .parse()?,
             solver_memory_mb: env::var("SOLVER_MEMORY_MB")
                 .unwrap_or_else(|_| "512".to_string())
