@@ -104,7 +104,7 @@
 </script>
 
 <svelte:head>
-	<title>Leaderboard · MAPF Arena</title>
+	<title>Leaderboard · mapf.dev</title>
 </svelte:head>
 
 {#snippet solverCell(entry: LevelEntry | SuiteEntry)}

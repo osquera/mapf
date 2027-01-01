@@ -19,7 +19,7 @@
 </script>
 
 <svelte:head>
-	<title>MAPF Arena</title>
+	<title>mapf.dev</title>
 </svelte:head>
 
 <div class="flex min-h-screen flex-col">
@@ -32,7 +32,7 @@
 				aria-current={page.url.pathname === '/' ? 'page' : undefined}
 				class="mr-auto w-full font-semibold tracking-tight text-ink no-underline sm:w-auto"
 			>
-				MAPF Arena
+				mapf.dev
 			</a>
 			{#each links as { href, label } (href)}
 				<a
@@ -52,7 +52,7 @@
 
 	<footer class="border-t border-line text-sm text-muted">
 		<p class="mx-auto max-w-6xl px-5 py-6 sm:px-8">
-			MAPF Arena &copy; 2026 &middot;
+			mapf.dev &copy; 2026 &middot;
 			<a class="text-muted" href="https://github.com/osquera/mapf">Source code</a> (AGPL-3.0)
 		</p>
 	</footer>

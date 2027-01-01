@@ -185,7 +185,7 @@ sudo nano /etc/systemd/system/mapf-server.service
 
 ```ini
 [Unit]
-Description=MAPF Arena Backend
+Description=mapf.dev backend
 After=network.target postgresql.service
 
 [Service]
@@ -234,7 +234,7 @@ sudo nano /etc/systemd/system/mapf-runner.service
 
 ```ini
 [Unit]
-Description=MAPF Arena solver runner
+Description=mapf.dev solver runner
 
 [Service]
 User=mapf-runner

@@ -1,6 +1,6 @@
 # MAPF Backend Server
 
-Rust backend for mapf.dev arena with WASM solver verification using wasmtime.
+Rust backend for mapf.dev with WASM solver verification using wasmtime.
 
 ## Features
 

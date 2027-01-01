@@ -35,7 +35,7 @@ make WASI_SDK=/path/to/wasi-sdk
 
 ## Test it on your own machine
 
-This uses the arena's own limits, rules and scoring, and needs Rust but no database.
+This uses the server's own limits, rules and scoring, and needs Rust but no database.
 From the root of the repository:
 
 ```bash

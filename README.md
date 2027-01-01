@@ -1,6 +1,7 @@
-# mapf.dev — MAPF Arena
+# mapf.dev
 
-A competitive arena for Multi-Agent Path Finding (MAPF) solvers with hybrid frontend/backend architecture.
+An open benchmark for multi-agent path finding (MAPF): every solver runs on the same levels, on the same
+server and with the same limits.
 
 **Frontend**: Cloudflare Pages (browser smoke tests)  
 **Backend**: Hetzner server (deterministic verification with wasmtime)

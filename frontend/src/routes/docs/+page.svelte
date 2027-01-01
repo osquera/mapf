@@ -8,7 +8,7 @@
 	<section>
 		<h2>Workflows & Architecture</h2>
 		<p>
-			The MAPF Arena is built using <strong>SvelteKit</strong> (frontend) and <strong>Rust</strong>
+			mapf.dev is built using <strong>SvelteKit</strong> (frontend) and <strong>Rust</strong>
 			(solvers), orchestrated by a <code>Taskfile.yaml</code> in the root.
 		</p>
 
@@ -148,7 +148,7 @@ rustup target add wasm32-wasip2
 cargo build --release --target wasm32-wasip2</pre>
 			</li>
 			<li>
-				<strong>Test it on your own machine</strong>, with the arena's limits, rules and scoring:
+				<strong>Test it on your own machine</strong>, with the server's limits, rules and scoring:
 				<pre>cargo run --release --manifest-path ../../Cargo.toml -p mapf-server -- \
     test target/wasm32-wasip2/release/my_solver.wasm empty</pre>
 			</li>

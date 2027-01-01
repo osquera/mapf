@@ -1,4 +1,4 @@
-// Connects solve() in solver.cpp to the arena. You shouldn't need to change this.
+// Connects solve() in solver.cpp to mapf.dev. You shouldn't need to change this.
 
 #include <algorithm>
 #include <cstdlib>
