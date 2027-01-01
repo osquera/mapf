@@ -20,6 +20,7 @@ mod db;
 mod error;
 mod executor;
 mod local_test;
+mod mail;
 mod methods;
 mod oauth;
 mod rate_limit;
@@ -144,7 +145,9 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     let cors = CorsLayer::new()
         .allow_origin(origins)
         .allow_methods([Method::GET, Method::POST, Method::DELETE])
-        .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE])
+        // For the session cookie
+        .allow_credentials(true);
 
     // Only the solver endpoints accept large bodies
     let upload_limit = DefaultBodyLimit::max(config.max_upload_bytes());
@@ -155,11 +158,13 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     // Build router
     let app = Router::new()
         .route("/health", get(health_check))
-        .route("/api/auth/register", post(api::auth::register))
-        .route("/api/auth/recover", post(api::auth::recover))
-        .route("/api/auth/providers", get(api::account::providers))
+        .route("/api/auth/providers", get(api::auth::options))
+        .route("/api/auth/email", post(api::auth::email))
+        .route("/api/auth/oauth", post(api::auth::oauth))
+        .route("/api/auth/finish", post(api::auth::finish))
+        .route("/api/auth/session", delete(api::auth::sign_out))
         .route("/api/account", get(api::account::get))
-        .route("/api/account/key", post(api::auth::replace_key))
+        .route("/api/account/key", post(api::account::create_key))
         .route("/api/account/links", post(api::account::link))
         .route("/api/account/links/:provider", delete(api::account::unlink))
         .route("/api/verify", post(api::solver::verify).layer(upload_limit))

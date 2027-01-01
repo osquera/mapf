@@ -6,6 +6,7 @@ use sqlx::{
 };
 use uuid::Uuid;
 
+use crate::auth::SESSION_DAYS;
 use crate::{
     oauth::Identity,
     scoring::LevelScore,
@@ -39,6 +40,29 @@ impl Database {
 }
 
 // Database models
+
+/// What someone who signs in has proven: an email address, or an account at a provider.
+#[derive(Debug, Default, sqlx::FromRow)]
+pub struct Proof {
+    pub email: Option<String>,
+    pub provider: Option<String>,
+    pub external_id: Option<String>,
+    pub handle: Option<String>,
+}
+
+pub enum SignIn {
+    /// The token is wrong, was used or is too old
+    Expired,
+    NewUser(Proof),
+    Done,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct User {
+    pub username: String,
+    pub email: Option<String>,
+    pub has_api_key: bool,
+}
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct ApiKey {
@@ -275,27 +299,134 @@ pub struct Versions {
 
 impl Database {
     // User operations
-    /// Create a user with their first API key. Fails if the username or email is taken,
-    /// see the unique indexes.
-    pub async fn create_user(
-        &self,
-        username: &str,
-        email: &str,
-        key_hash: &str,
-        key_name: &str,
-    ) -> Result<(), sqlx::Error> {
+    /// Remember what someone has proven, until the sign-in is finished.
+    pub async fn start_sign_in(&self, token_hash: &str, proof: &Proof) -> Result<(), sqlx::Error> {
+        // Kept for longer than they work, for `count_recent_links`
+        sqlx::query("DELETE FROM sign_ins WHERE created_at < NOW() - INTERVAL '1 hour'")
+            .execute(&self.pool)
+            .await?;
         sqlx::query(
-            "WITH new_user AS (
-                INSERT INTO users (username, email) VALUES ($1, $2) RETURNING id
-             )
-             INSERT INTO api_keys (user_id, key_hash, name) SELECT id, $3, $4 FROM new_user",
+            "INSERT INTO sign_ins (token_hash, email, provider, external_id, handle)
+             VALUES ($1, $2, $3, $4, $5)",
         )
-        .bind(username)
-        .bind(email)
-        .bind(key_hash)
-        .bind(key_name)
+        .bind(token_hash)
+        .bind(&proof.email)
+        .bind(&proof.provider)
+        .bind(&proof.external_id)
+        .bind(&proof.handle)
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    /// How many unused links were sent to an address in the last hour.
+    pub async fn count_recent_links(&self, email: &str) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sign_ins
+             WHERE LOWER(email) = LOWER($1) AND created_at > NOW() - INTERVAL '1 hour'",
+        )
+        .bind(email)
+        .fetch_one(&self.pool)
+        .await
+    }
+
+    /// Start a session for whoever has proven to be a user. New users are created if they
+    /// have a username, and can otherwise use the token again. Fails if the username is
+    /// taken, see the unique indexes.
+    pub async fn finish_sign_in(
+        &self,
+        token_hash: &str,
+        username: Option<&str>,
+        session_hash: &str,
+    ) -> Result<SignIn, sqlx::Error> {
+        // Dropping it puts the token back
+        let mut tx = self.pool.begin().await?;
+        let proof: Option<Proof> = sqlx::query_as(
+            "DELETE FROM sign_ins
+             WHERE token_hash = $1 AND created_at > NOW() - INTERVAL '15 minutes'
+             RETURNING email, provider, external_id, handle",
+        )
+        .bind(token_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(proof) = proof else {
+            return Ok(SignIn::Expired);
+        };
+
+        let known: Option<Uuid> = if proof.email.is_some() {
+            sqlx::query_scalar("SELECT id FROM users WHERE LOWER(email) = LOWER($1)")
+                .bind(&proof.email)
+                .fetch_optional(&mut *tx)
+                .await?
+        } else {
+            // GitHub users can change their name
+            sqlx::query_scalar(
+                "UPDATE linked_accounts SET handle = $3
+                 WHERE provider = $1 AND external_id = $2 RETURNING user_id",
+            )
+            .bind(&proof.provider)
+            .bind(&proof.external_id)
+            .bind(&proof.handle)
+            .fetch_optional(&mut *tx)
+            .await?
+        };
+        let user_id = match (known, username) {
+            (Some(id), _) => id,
+            (None, None) => return Ok(SignIn::NewUser(proof)),
+            (None, Some(username)) => {
+                let id: Uuid = sqlx::query_scalar(
+                    "INSERT INTO users (username, email) VALUES ($1, $2) RETURNING id",
+                )
+                .bind(username)
+                .bind(&proof.email)
+                .fetch_one(&mut *tx)
+                .await?;
+                if proof.provider.is_some() {
+                    sqlx::query(
+                        "INSERT INTO linked_accounts (user_id, provider, external_id, handle)
+                         VALUES ($1, $2, $3, $4)",
+                    )
+                    .bind(id)
+                    .bind(&proof.provider)
+                    .bind(&proof.external_id)
+                    .bind(&proof.handle)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                id
+            }
+        };
+
+        sqlx::query("DELETE FROM sessions WHERE expires_at < NOW()")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO sessions (token_hash, user_id, expires_at)
+             VALUES ($1, $2, NOW() + make_interval(days => $3))",
+        )
+        .bind(session_hash)
+        .bind(user_id)
+        .bind(SESSION_DAYS)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(SignIn::Done)
+    }
+
+    pub async fn session_user(&self, token_hash: &str) -> Result<Option<Uuid>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > NOW()",
+        )
+        .bind(token_hash)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    pub async fn delete_session(&self, token_hash: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+            .bind(token_hash)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -333,11 +464,16 @@ impl Database {
 
     // Linked accounts
 
-    pub async fn get_username(&self, user_id: Uuid) -> Result<String, sqlx::Error> {
-        sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(&self.pool)
-            .await
+    pub async fn get_user(&self, user_id: Uuid) -> Result<User, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT username, email, EXISTS (
+                SELECT 1 FROM api_keys WHERE user_id = users.id AND NOT revoked
+             ) AS has_api_key
+             FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
     }
 
     pub async fn linked_accounts(&self, user_id: Uuid) -> Result<Vec<LinkedAccount>, sqlx::Error> {
@@ -349,20 +485,14 @@ impl Database {
         .await
     }
 
-    /// Link an account. If another user had linked it, it moves: its owner has just
-    /// signed in, and may have lost the API key of that user.
+    /// Link an account. Fails if another user has linked it, who may have no other way to
+    /// sign in.
     pub async fn link_account(
         &self,
         user_id: Uuid,
         provider: &str,
         identity: &Identity,
     ) -> Result<(), sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM linked_accounts WHERE provider = $1 AND external_id = $2")
-            .bind(provider)
-            .bind(&identity.id)
-            .execute(&mut *tx)
-            .await?;
         sqlx::query(
             "INSERT INTO linked_accounts (user_id, provider, external_id, handle)
              VALUES ($1, $2, $3, $4)
@@ -373,33 +503,24 @@ impl Database {
         .bind(provider)
         .bind(&identity.id)
         .bind(&identity.handle)
-        .execute(&mut *tx)
+        .execute(&self.pool)
         .await?;
-        tx.commit().await
-    }
-
-    /// The user that has linked an account.
-    pub async fn find_linked_user(
-        &self,
-        provider: &str,
-        external_id: &str,
-    ) -> Result<Option<Uuid>, sqlx::Error> {
-        sqlx::query_scalar(
-            "SELECT user_id FROM linked_accounts WHERE provider = $1 AND external_id = $2",
-        )
-        .bind(provider)
-        .bind(external_id)
-        .fetch_optional(&self.pool)
-        .await
-    }
-
-    pub async fn unlink_account(&self, user_id: Uuid, provider: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("DELETE FROM linked_accounts WHERE user_id = $1 AND provider = $2")
-            .bind(user_id)
-            .bind(provider)
-            .execute(&self.pool)
-            .await?;
         Ok(())
+    }
+
+    /// Unlink an account, unless the user couldn't sign in any more.
+    pub async fn unlink_account(&self, user_id: Uuid, provider: &str) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query(
+            "DELETE FROM linked_accounts WHERE user_id = $1 AND provider = $2 AND (
+                EXISTS (SELECT 1 FROM users WHERE id = $1 AND email IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM linked_accounts WHERE user_id = $1 AND provider <> $2)
+             )",
+        )
+        .bind(user_id)
+        .bind(provider)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
     }
 
     // Job queue operations

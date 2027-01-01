@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { backendClient, type Method, type SubmissionStatus, type Suite } from '$lib/api';
+	import {
+		backendClient,
+		type Account,
+		type Method,
+		type SubmissionStatus,
+		type Suite
+	} from '$lib/api';
 	import { levelCount, suiteLabel } from '$lib/suites';
 
 	const POLL_MS = 2000;
@@ -12,7 +18,8 @@
 	const method = $derived(methods.find((m) => m.id === methodId));
 	let file: File | null = $state(null);
 	let solverName = $state('');
-	let apiKey = $state('');
+	let account = $state<Account | null>(null);
+	let loaded = $state(false);
 
 	let busy = $state(false);
 	let error: string | null = $state(null);
@@ -26,10 +33,12 @@
 
 	onMount(async () => {
 		try {
-			[suites, methods] = await Promise.all([
+			[suites, methods, account] = await Promise.all([
 				backendClient.getSuites(),
-				backendClient.getMethods()
+				backendClient.getMethods(),
+				backendClient.getAccount()
 			]);
+			loaded = true;
 		} catch {
 			error = 'The backend is not available, so solvers cannot be submitted right now.';
 		}
@@ -65,7 +74,6 @@
 		return attempt(async () => {
 			if (!file) return;
 			const wasmBytes = new Uint8Array(await file.arrayBuffer());
-			backendClient.setApiKey(apiKey.trim());
 			const { submission_id } = await backendClient.submit({
 				solver_name: solverName,
 				suite: suiteName,
@@ -139,12 +147,12 @@
 		Solvers submitted to all maps are also ranked in every group. We also run each solver on secret
 		maps, to check that it hasn't memorised the public ones.
 	</p>
-	<label>
-		API key
-		<input type="password" bind:value={apiKey} autocomplete="off" required />
-	</label>
-	<p class="hint">No API key yet? <a href="/account">Create an account</a></p>
-	<button type="submit" disabled={busy || !file || suites.length === 0}>
+	{#if account}
+		<p class="hint">Submitting as <a href="/account">{account.username}</a>.</p>
+	{:else if loaded}
+		<p class="hint"><a href="/account">Sign in</a> to submit your solver.</p>
+	{/if}
+	<button type="submit" disabled={busy || !file || !account}>
 		{busy ? 'Submitting...' : 'Submit solver'}
 	</button>
 </form>

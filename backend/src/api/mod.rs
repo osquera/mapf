@@ -9,23 +9,23 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{config::Config, db::Database, rate_limit::RateLimit};
 
-/// Per address and hour. Enough for a class that signs up together
-const MAX_SIGN_UPS: u32 = 30;
+/// Per network and hour. Enough for a class that signs up together
+const MAX_SIGN_INS: u32 = 100;
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
     pub db: Database,
-    pub sign_ups: Arc<RateLimit>,
+    pub sign_ins: Arc<RateLimit>,
 }
 
 impl AppState {
     pub fn new(config: Config, db: Database) -> Self {
-        let sign_ups = RateLimit::new(MAX_SIGN_UPS, Duration::from_secs(3600));
+        let sign_ins = RateLimit::new(MAX_SIGN_INS, Duration::from_secs(3600));
         Self {
             config,
             db,
-            sign_ups: Arc::new(sign_ups),
+            sign_ins: Arc::new(sign_ins),
         }
     }
 }

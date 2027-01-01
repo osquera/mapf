@@ -1,9 +1,14 @@
 import { test, expect } from '@playwright/test';
 
-test('sends visitors without an API key to the account page', async ({ page }) => {
-	await page.route('http://localhost:3000/**', (route) => route.fulfill({ json: [] }));
+test('asks visitors to sign in before submitting', async ({ page }) => {
+	await page.route('http://localhost:3000/**', (route) =>
+		route.request().url().endsWith('/api/account')
+			? route.fulfill({ status: 401, json: { error: 'You are not signed in' } })
+			: route.fulfill({ json: [] })
+	);
 	await page.goto('/upload');
-	await expect(page.getByLabel('Email')).toHaveCount(0);
-	await page.getByRole('link', { name: 'Create an account' }).click();
+	await page.locator('input[type="file"]').setInputFiles('static/test-solver.wasm');
+	await expect(page.getByRole('button', { name: 'Submit solver' })).toBeDisabled();
+	await page.getByRole('link', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL('/account');
 });

@@ -6,7 +6,7 @@ Rust backend for mapf.dev with WASM solver verification using wasmtime.
 
 - **WASM Component Model Execution**: Uses wasmtime with Component Model support
 - **Instruction Counting**: Deterministic fuel-based instruction metering
-- **Authentication**: API key-based authentication for submissions
+- **Authentication**: Sign-in with GitHub, ORCID or email, and API keys for scripts
 - **Database**: PostgreSQL for storing submissions and leaderboard
 - **Validation**: Comprehensive MAPF solution validation (ported from TypeScript)
 
@@ -66,32 +66,38 @@ Rust backend for mapf.dev with WASM solver verification using wasmtime.
 - **GET /api/leaderboard/level** - Rank solvers on a single level
   - Query params: `version`, `map_name`, `scenario_id`, `num_agents`, `sort`, `limit`
 
-- **GET /api/auth/providers** - Services whose accounts can be linked, with the address to sign in at
+- **GET /api/auth/providers** - Ways to sign in: `{ email, providers }`, with the address to sign in at for each provider
 
 - **GET /api/submissions/:id** - Progress and per-level results of a submission
 
 ### Authenticated Endpoints
 
-- **POST /api/auth/register** - Create user and generate API key
-  - Body: `{ username: string, email: string, key_name: string }`
-  - Returns: `{ username, api_key }` (save the key!)
-  - Usernames and emails can only be used once, whatever their case. Limited to 30 an hour for each network address, together with `/api/auth/recover`
+Signing in on the website sets a session cookie, which all of these need. Scripts can use
+an API key for `/api/submit` instead.
 
-- **POST /api/auth/recover** - Replace a lost API key by signing in to a linked GitHub or ORCID account
+- **POST /api/auth/email** - Email a link to sign in with, to `{ email }`. Links work once, for 15 minutes
+
+- **POST /api/auth/oauth** - Sign in with the GitHub or ORCID account the user has just signed in to (`src/oauth.rs`)
   - Body: `{ provider, code, code_verifier? }`
-  - Returns: `{ username, api_key }`
+  - Returns: `{ signed_in, token, suggested_username }`. New users aren't signed in yet, and have to pick a username
 
-- **POST /api/account/key** - Replace the API key. The old one stops working
+- **POST /api/auth/finish** - Sign in with the token from an email, or sign up
+  - Body: `{ token, username? }`
+  - Returns: the same as `/api/auth/oauth`
 
-- **GET /api/account** - The user an API key belongs to: `{ username, linked: [{ provider, handle }] }`
+- **DELETE /api/auth/session** - Sign out
 
-- **POST /api/account/links** - Link the GitHub or ORCID account the user has just signed in to (`src/oauth.rs`)
+- **GET /api/account** - The signed-in user: `{ username, email, has_api_key, linked: [{ provider, handle }] }`
+
+- **POST /api/account/key** - Create an API key: `{ api_key }`. An earlier one stops working
+
+- **POST /api/account/links** - Link another GitHub or ORCID account, which can then be used to sign in too
   - Body: `{ provider, code, code_verifier? }`
 
-- **DELETE /api/account/links/:provider** - Remove a linked account
+- **DELETE /api/account/links/:provider** - Remove a linked account, unless it is the only way to sign in
 
 - **POST /api/submit** - Submit verified solver to leaderboard
-  - Header: `Authorization: Bearer <api_key>`
+  - Header: `Authorization: Bearer <api_key>`, or a session cookie
   - Body: [solver upload](#solver-uploads) with `{ solver_name: string, suite: string, method?: string }`, where `method` is an `id` from `/api/methods`
   - Runs the solver on every level of the suite. Single levels can't be submitted, only tested with `/api/verify`
   - Returns: 202 with `{ submission_id, levels }`
@@ -243,7 +249,8 @@ backend/
 │   ├── main.rs           # Server setup
 │   ├── config.rs         # Configuration
 │   ├── db.rs             # Database models & queries
-│   ├── auth.rs           # API key authentication
+│   ├── auth.rs           # Sessions and API keys
+│   ├── mail.rs           # Emails with sign-in links
 │   ├── benchmark.rs      # Loads ranked levels from the server's own maps
 │   ├── validation.rs     # MAPF solution validation (ported from TS)
 │   ├── executor.rs       # Wasmtime Component Model executor
@@ -268,7 +275,8 @@ backend/
 ## Database Schema
 
 - **users**: User accounts
-- **api_keys**: API keys for authentication
+- **api_keys**: API keys for submitting solvers from scripts
+- **sign_ins**, **sessions**: Unfinished sign-ins, and users who are signed in
 - **solver_submissions**: Submitted solvers with metadata
 - **verification_results**: Verification results for leaderboard
 - **secret_results**: Results on secret maps, never shown to anyone

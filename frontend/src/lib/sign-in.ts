@@ -1,18 +1,16 @@
-import type { Provider, SignInProof } from './api';
+import type { Provider, ProviderProof } from './api';
 
 const STORAGE_KEY = 'sign-in';
 
+/** Signing in here, or linking another account to the one that is open */
+export type Purpose = 'sign-in' | 'link';
+
 /** What we need again once the browser is back. Only kept in this tab */
 interface Pending {
+	purpose: Purpose;
 	provider: string;
 	state: string;
 	verifier: string;
-	apiKey: string | null;
-}
-
-export interface SignIn extends SignInProof {
-	/** Null if the user signed in because they lost it */
-	apiKey: string | null;
 }
 
 function base64Url(bytes: Uint8Array): string {
@@ -25,8 +23,13 @@ function base64Url(bytes: Uint8Array): string {
 const randomText = () => base64Url(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Remember a new sign-in, and return the address where the user can do it */
-export async function startSignIn(provider: Provider, apiKey: string | null): Promise<string> {
-	const pending = { provider: provider.id, state: randomText(), verifier: randomText(), apiKey };
+export async function startSignIn(provider: Provider, purpose: Purpose): Promise<string> {
+	const pending: Pending = {
+		purpose,
+		provider: provider.id,
+		state: randomText(),
+		verifier: randomText()
+	};
 	const url = new URL(provider.authorize_url);
 	url.searchParams.set('state', pending.state);
 	if (provider.pkce) {
@@ -44,7 +47,9 @@ export async function startSignIn(provider: Provider, apiKey: string | null): Pr
  * is none. Throws if it wasn't started in this tab: someone may have sent the user a
  * link in order to connect the wrong accounts.
  */
-export function finishSignIn(params: URLSearchParams): SignIn | null {
+export function finishSignIn(
+	params: URLSearchParams
+): { purpose: Purpose; proof: ProviderProof } | null {
 	const code = params.get('code');
 	if (!code && !params.has('error')) return null;
 
@@ -55,6 +60,6 @@ export function finishSignIn(params: URLSearchParams): SignIn | null {
 		throw new Error('This sign-in was not started here. Please try again.');
 	}
 	if (!code) throw new Error('The sign-in was cancelled.');
-	const { provider, verifier, apiKey } = pending;
-	return { provider, code, verifier, apiKey };
+	const { purpose, provider, verifier } = pending;
+	return { purpose, proof: { provider, code, code_verifier: verifier } };
 }

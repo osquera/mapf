@@ -1,6 +1,9 @@
 use std::{env, path::PathBuf};
 
-use crate::oauth::{self, Provider};
+use crate::{
+    mail::Mailer,
+    oauth::{self, Provider},
+};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -14,7 +17,11 @@ pub struct Config {
     pub solver_memory_mb: usize,
     /// Directory with the MovingAI `.map` files and their `scen-even/` scenarios
     pub maps_dir: PathBuf,
-    /// Services whose accounts users can link
+    /// Address of the website, without a slash at the end
+    pub site_url: String,
+    /// Sends links to sign in with, if it has been set up
+    pub mailer: Option<Mailer>,
+    /// Services whose accounts users can sign in with
     pub oauth_providers: Vec<Provider>,
     /// Secret maps for the memorisation check; only workers need them
     pub secret_maps_dir: Option<PathBuf>,
@@ -56,6 +63,9 @@ impl Config {
     }
 
     fn load(database_url: String) -> anyhow::Result<Self> {
+        let site_url = env::var("SITE_URL").ok().filter(|url| !url.is_empty());
+        let site_url = site_url.unwrap_or_else(|| "http://localhost:5173".to_string());
+        let site_url = site_url.trim_end_matches('/').to_string();
         Ok(Self {
             database_url,
             server_host: env::var("SERVER_HOST").unwrap_or_else(|_| "0.0.0.0".to_string()),
@@ -80,7 +90,9 @@ impl Config {
             maps_dir: env::var("MAPS_DIR")
                 .unwrap_or_else(|_| "../maps/mapf-map".to_string())
                 .into(),
-            oauth_providers: oauth::from_env(),
+            oauth_providers: oauth::from_env(&site_url),
+            mailer: Mailer::from_env(&site_url)?,
+            site_url,
             secret_maps_dir: env::var_os("SECRET_MAPS_DIR").map(PathBuf::from),
             runner_socket: env::var_os("RUNNER_SOCKET").map(PathBuf::from),
         })

@@ -114,7 +114,6 @@ Created complete backend in `backend/` directory:
 - `GET /api/leaderboard?map_name=...&limit=100` - Get rankings
 
 ### Authenticated
-- `POST /api/auth/register` - Create user + API key
 - `POST /api/submit` - Submit solver to leaderboard (requires `Authorization: Bearer <key>`)
 
 ## Key Features
@@ -125,7 +124,7 @@ Created complete backend in `backend/` directory:
 - **Scientific rigor** - Reproducible results
 
 ### Security
-- **API key authentication** - random keys stored as SHA-256 hashes
+- **Sign-in with GitHub, ORCID or email** - sessions and API keys are random and stored as SHA-256 hashes
 - **Request validation** - WASM size limits, timeouts
 - **Sandboxed execution** - WASI isolation
 - **CORS configuration** - Domain whitelisting
@@ -269,9 +268,10 @@ task dev:backend
 
 # Test endpoints
 curl http://localhost:3000/health
-curl -X POST http://localhost:3000/api/auth/register \
+# The sign-in link is written to the server's log
+curl -X POST http://localhost:3000/api/auth/email \
   -H "Content-Type: application/json" \
-  -d '{"username":"test","email":"test@example.com","key_name":"dev"}'
+  -d '{"email":"test@example.com"}'
 ```
 
 ### Frontend (Local)

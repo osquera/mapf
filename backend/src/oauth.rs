@@ -18,7 +18,7 @@ enum Kind {
     Orcid,
 }
 
-/// A service whose accounts can be linked. Only available with credentials.
+/// A service whose accounts can be used to sign in, and linked. Only available with credentials.
 #[derive(Clone)]
 pub struct Provider {
     kind: Kind,
@@ -57,10 +57,9 @@ pub struct Identity {
 }
 
 /// The providers that have been set up.
-pub fn from_env() -> Vec<Provider> {
+pub fn from_env(site_url: &str) -> Vec<Provider> {
     let var = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
-    let site_url = var("SITE_URL").unwrap_or_else(|| "http://localhost:5173".to_string());
-    let redirect_uri = format!("{}/account", site_url.trim_end_matches('/'));
+    let redirect_uri = format!("{site_url}/account");
     let provider = |kind, prefix: &str, url: &str, api_url: &str| {
         Some(Provider {
             kind,

@@ -320,11 +320,11 @@ docker-compose up -d
 docker-compose logs -f
 ```
 
-## Linked accounts
+## Signing in
 
-Users can link their GitHub account and ORCID iD, which are then shown on the
-leaderboard. Each service needs to know the website first. Without these settings it
-is just not offered.
+Users sign in with GitHub, ORCID or a link we email them. Set up at least one. What
+isn't set up is just not offered. GitHub accounts and ORCID iDs are shown on the
+leaderboard.
 
 - **GitHub**: under Settings > Developer settings > OAuth apps, register an app with
   the callback URL `https://mapf.dev/account`. Then generate a client secret.
@@ -332,6 +332,10 @@ is just not offered.
   under your name, and register for public API credentials with the redirect URI
   `https://mapf.dev/account`. They are personal, free, and only for
   [non-commercial use](https://info.orcid.org/public-client-terms-of-service/).
+
+- **Email**: sign up with a service that sends email over SMTP, such as Resend or
+  Postmark, and add the DNS records it gives you for `mapf.dev`. Without them, the emails
+  end up in spam. Special characters in the password have to be percent-encoded.
 
 Add the results to `.env`, and restart the backend:
 
@@ -341,7 +345,12 @@ GITHUB_CLIENT_ID=...
 GITHUB_CLIENT_SECRET=...
 ORCID_CLIENT_ID=...
 ORCID_CLIENT_SECRET=...
+SMTP_URL=smtps://user:password@smtp.example.com:465
+MAIL_FROM=mapf.dev <login@mapf.dev>
 ```
+
+The website and the API have to share a domain, like `mapf.dev` and `api.mapf.dev`.
+Otherwise browsers don't send the session cookie.
 
 Users have to come back to the address they started from, so redirect
 `www.mapf.dev` to `mapf.dev` if you use both.

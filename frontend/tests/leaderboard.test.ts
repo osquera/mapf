@@ -149,11 +149,14 @@ test('leaderboard shows other versions and solvers from earlier ones', async ({ 
 	await expect(earlier).toHaveCount(0);
 });
 
+const ann = { username: 'ann', email: null, has_api_key: false, linked: [] };
+
 test('upload page submits to a suite and shows progress', async ({ page }) => {
 	let polls = 0;
 	await mockBackend(page, {
 		'/api/suites': () => suites,
 		'/api/methods': () => methods,
+		'/api/account': () => ann,
 		'/api/submit': () => ({ submission_id: 'abc', levels: 2 }),
 		'/api/submissions/abc': () => {
 			const completed = ++polls > 1;
@@ -177,12 +180,10 @@ test('upload page submits to a suite and shows progress', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'CBS paper' })).toBeVisible();
 	await page.locator('input[type="file"]').setInputFiles('static/test-solver.wasm');
 	await expect(page.getByLabel('Solver name')).toHaveValue('test-solver');
-	await page.getByLabel('API key').fill('key');
 
 	const request = page.waitForRequest('**/api/submit');
 	await page.getByRole('button', { name: 'Submit solver' }).click();
 	const sent = await request;
-	expect(sent.headers()['authorization']).toBe('Bearer key');
 	expect(sent.postData()).toContain('"method":"cbs"');
 
 	const progress = page.getByTestId('progress');
@@ -196,6 +197,7 @@ test('upload page says when a solver is held for review', async ({ page }) => {
 	await mockBackend(page, {
 		'/api/suites': () => suites,
 		'/api/methods': () => methods,
+		'/api/account': () => ann,
 		'/api/submit': () => ({ submission_id: 'abc', levels: 2 }),
 		'/api/submissions/abc': () => ({
 			solver_name: 'mine',
@@ -211,7 +213,6 @@ test('upload page says when a solver is held for review', async ({ page }) => {
 	await page.goto('/upload');
 	await expect(page.getByLabel('Levels')).toBeEnabled(); // loaded
 	await page.locator('input[type="file"]').setInputFiles('static/test-solver.wasm');
-	await page.getByLabel('API key').fill('key');
 	await page.getByRole('button', { name: 'Submit solver' }).click();
 	await expect(page.getByTestId('progress')).toContainText('Held for review');
 	await expect(page.getByTestId('progress')).not.toContainText('Done');

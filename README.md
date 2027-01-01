@@ -45,7 +45,7 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 - **Axum** web server with PostgreSQL database
 - **Wasmtime** executes WASM with instruction counting (fuel metering)
 - **Validation** ported from TypeScript (cardinal moves, collision detection)
-- **API key auth** for leaderboard submissions
+- **Sign-in with GitHub, ORCID or email**, and API keys for submitting from scripts
 - **Deterministic benchmarking** - precise instruction counts, not wall-clock time
 
 ## Project Structure
@@ -56,7 +56,7 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 │   │   ├── main.rs              # Axum server setup
 │   │   ├── executor.rs          # Wasmtime WASM execution
 │   │   ├── validation.rs        # MAPF solution validation
-│   │   ├── auth.rs              # API key authentication
+│   │   ├── auth.rs              # Sessions and API keys
 │   │   ├── db.rs                # Database models & queries
 │   │   └── api/                 # HTTP endpoints
 │   ├── migrations/              # SQL migrations
@@ -104,7 +104,6 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 - `GET /api/leaderboard?suite=all&sort=score` - Get rankings (see [backend/README.md](backend/README.md))
 
 ### Authenticated (requires `Authorization: Bearer <api_key>`)
-- `POST /api/auth/register` - Create user + API key
 - `POST /api/submit` - Submit solver to a suite of levels
 
 ## Database Setup

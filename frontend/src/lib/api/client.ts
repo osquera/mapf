@@ -61,7 +61,7 @@ export interface Ladder {
 	agent_counts: number[];
 }
 
-/** A service whose accounts can be linked */
+/** A service whose accounts can be used to sign in, and linked */
 export interface Provider {
 	id: string;
 	name: string;
@@ -70,15 +70,28 @@ export interface Provider {
 	pkce: boolean;
 }
 
+export interface SignInOptions {
+	providers: Provider[];
+	/** Whether the server can send links by email */
+	email: boolean;
+}
+
 /** What is left of signing in to a provider, see sign-in.ts */
-export interface SignInProof {
+export interface ProviderProof {
 	provider: string;
 	code: string;
-	verifier: string;
+	code_verifier: string;
 }
+
+/** New users aren't signed in yet, and have to pick a username first */
+export type SignInResult =
+	| { signed_in: true }
+	| { signed_in: false; token: string; suggested_username: string | null };
 
 export interface Account {
 	username: string;
+	email: string | null;
+	has_api_key: boolean;
 	/** Shown on the leaderboard */
 	linked: { provider: string; handle: string }[];
 }
@@ -204,19 +217,11 @@ export interface LevelEntry {
 	submitted_at: string;
 }
 
-export interface RegisterRequest {
-	username: string;
-	email: string;
-	key_name: string;
-}
-
-export interface NewKey {
-	username: string;
-	api_key: string;
-}
-
 /** Largest solver the backend accepts by default (MAX_WASM_SIZE_MB) */
 export const MAX_WASM_BYTES = 10 * 1024 * 1024;
+
+/** Sends the session cookie along, and lets the server set it */
+const withSession = { credentials: 'include' } as const;
 
 /**
  * Build a solver upload: the WASM as a binary file part, everything else as JSON.
@@ -236,15 +241,9 @@ function buildUpload({ wasmBytes, ...request }: VerifyRequest | SubmitRequest): 
 
 export class BackendClient {
 	private baseUrl: string;
-	private apiKey: string | null;
 
-	constructor(baseUrl: string = 'http://localhost:3000', apiKey: string | null = null) {
+	constructor(baseUrl: string = 'http://localhost:3000') {
 		this.baseUrl = baseUrl;
-		this.apiKey = apiKey;
-	}
-
-	setApiKey(apiKey: string) {
-		this.apiKey = apiKey;
 	}
 
 	/**
@@ -282,28 +281,10 @@ export class BackendClient {
 		throw new Error('Timed out waiting for the solver to run');
 	}
 
-	/**
-	 * Queue a solver to run on a whole suite (requires authentication)
-	 */
+	/** Queue a solver to run on a whole suite, for the user who is signed in */
 	async submit(request: SubmitRequest): Promise<SubmitResponse> {
-		if (!this.apiKey) {
-			throw new Error('API key required for submissions');
-		}
-
-		const response = await fetch(`${this.baseUrl}/api/submit`, {
-			method: 'POST',
-			headers: {
-				Authorization: `Bearer ${this.apiKey}`
-			},
-			body: buildUpload(request)
-		});
-
-		if (!response.ok) {
-			const error = await response.json();
-			throw new Error(error.error || 'Submission failed');
-		}
-
-		return response.json();
+		const body = buildUpload(request);
+		return this.request('/api/submit', { method: 'POST', body, ...withSession });
 	}
 
 	/** Get the versions of the ranked levels */
@@ -358,64 +339,75 @@ export class BackendClient {
 		return data.entries;
 	}
 
-	/** Get the services whose accounts can be linked */
-	async getProviders(): Promise<Provider[]> {
+	/** Get the ways to sign in */
+	async getSignInOptions(): Promise<SignInOptions> {
 		return this.get('/api/auth/providers');
 	}
 
-	/** Get the user that the API key belongs to */
-	async getAccount(): Promise<Account> {
-		return this.get('/api/account', this.authorized());
+	/** Email a link to sign in with */
+	async sendSignInLink(email: string): Promise<void> {
+		return this.post('/api/auth/email', { email });
+	}
+
+	/** Sign in with the account at a provider that the user has just signed in to */
+	async signInWith(proof: ProviderProof): Promise<SignInResult> {
+		return this.post('/api/auth/oauth', proof);
+	}
+
+	/** Sign in with the token from an email, or sign up by adding a username */
+	async finishSignIn(token: string, username?: string): Promise<SignInResult> {
+		return this.post('/api/auth/finish', { token, username });
+	}
+
+	async signOut(): Promise<void> {
+		return this.request('/api/auth/session', { method: 'DELETE', ...withSession });
+	}
+
+	/** Get the user who is signed in, or null */
+	async getAccount(): Promise<Account | null> {
+		const response = await fetch(`${this.baseUrl}/api/account`, withSession);
+		return response.status === 401 ? null : this.parse(response);
 	}
 
 	/** Link the account that the user has just signed in to */
-	async linkAccount({ provider, code, verifier }: SignInProof): Promise<Account> {
-		const request = { provider, code, code_verifier: verifier };
-		return this.post('/api/account/links', request, this.authorized().headers);
+	async linkAccount(proof: ProviderProof): Promise<Account> {
+		return this.post('/api/account/links', proof);
 	}
 
 	async unlinkAccount(provider: string): Promise<void> {
-		const response = await fetch(`${this.baseUrl}/api/account/links/${provider}`, {
-			method: 'DELETE',
-			...this.authorized()
-		});
-		if (!response.ok) throw new Error('Failed to unlink the account');
+		const path = `/api/account/links/${provider}`;
+		return this.request(path, { method: 'DELETE', ...withSession });
 	}
 
-	private authorized() {
-		return { headers: { Authorization: `Bearer ${this.apiKey}` } };
+	/** Create an API key, after which an earlier one doesn't work any more */
+	async createKey(): Promise<string> {
+		const { api_key } = await this.post<{ api_key: string }>('/api/account/key', {});
+		return api_key;
 	}
 
-	private post<T>(path: string, body: object, headers = {}): Promise<T> {
-		return this.get(path, {
+	private get<T>(path: string): Promise<T> {
+		return this.request(path);
+	}
+
+	private post<T>(path: string, body: object): Promise<T> {
+		return this.request(path, {
 			method: 'POST',
-			headers: { ...headers, 'Content-Type': 'application/json' },
-			body: JSON.stringify(body)
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+			...withSession
 		});
 	}
 
-	private async get<T>(path: string, init?: RequestInit): Promise<T> {
-		const response = await fetch(`${this.baseUrl}${path}`, init);
+	private async request<T>(path: string, init?: RequestInit): Promise<T> {
+		return this.parse(await fetch(`${this.baseUrl}${path}`, init));
+	}
+
+	private async parse<T>(response: Response): Promise<T> {
 		if (!response.ok) {
 			const error = await response.json();
 			throw new Error(error.error || 'Request failed');
 		}
-		return response.json();
-	}
-
-	/** Register a new user and get an API key */
-	async register(request: RegisterRequest): Promise<NewKey> {
-		return this.post('/api/auth/register', request);
-	}
-
-	/** Replace a lost API key, with the linked account that the user has just signed in to */
-	async recoverKey({ provider, code, verifier }: SignInProof): Promise<NewKey> {
-		return this.post('/api/auth/recover', { provider, code, code_verifier: verifier });
-	}
-
-	/** Replace the API key, after which the old one doesn't work any more */
-	async replaceKey(): Promise<NewKey> {
-		return this.post('/api/account/key', {}, this.authorized().headers);
+		return response.status === 204 ? (undefined as T) : response.json();
 	}
 
 	/**

@@ -33,17 +33,17 @@ describe('solver uploads', () => {
 		expect(JSON.parse(form.get('request') as string)).toEqual(problem);
 	});
 
-	it('includes the API key and metadata when submitting', async () => {
+	it('includes the session and metadata when submitting', async () => {
 		const fetchMock = mockFetch();
 		const metadata = { solver_name: 's', suite: 'all' };
 
-		await new BackendClient('http://backend', 'key').submit({
+		await new BackendClient('http://backend').submit({
 			wasmBytes: new Uint8Array(1),
 			...metadata
 		});
 
 		const [, init] = fetchMock.mock.calls[0];
-		expect(init.headers).toEqual({ Authorization: 'Bearer key' });
+		expect(init.credentials).toBe('include');
 		const form = init.body as FormData;
 		expect(JSON.parse(form.get('request') as string)).toEqual(metadata);
 	});

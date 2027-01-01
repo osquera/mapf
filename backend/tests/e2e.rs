@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use reqwest::{multipart, Client, Response, StatusCode};
+use reqwest::{multipart, Client, Method, Response, StatusCode};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -154,23 +154,31 @@ impl Arena {
         self.client.post(url).json(request).send().await.unwrap()
     }
 
-    async fn account(&self, key: &str) -> Value {
-        let request = self
-            .client
-            .get(format!("{}/api/account", self.url))
-            .bearer_auth(key);
-        request.send().await.unwrap().json().await.unwrap()
-    }
-
-    async fn link(&self, key: &str, request: Value) -> Response {
-        let url = format!("{}/api/account/links", self.url);
+    /// Something that only signed-in users can do, or try to.
+    async fn signed_in(&self, method: Method, path: &str, session: &str, body: Value) -> Response {
         self.client
-            .post(url)
-            .bearer_auth(key)
-            .json(&request)
+            .request(method, format!("{}{path}", self.url))
+            .header("cookie", format!("session={session}"))
+            .json(&body)
             .send()
             .await
             .unwrap()
+    }
+
+    async fn account(&self, session: &str) -> Value {
+        let response = self.signed_in(Method::GET, "/api/account", session, json!({}));
+        response.await.json().await.unwrap()
+    }
+
+    async fn link(&self, session: &str, request: &Value) -> Response {
+        self.signed_in(Method::POST, "/api/account/links", session, request.clone())
+            .await
+    }
+
+    async fn create_key(&self, session: &str) -> String {
+        let response = self.signed_in(Method::POST, "/api/account/key", session, json!({}));
+        let body: Value = response.await.json().await.unwrap();
+        body["api_key"].as_str().unwrap().to_string()
     }
 
     async fn count(&self, sql: &str) -> i64 {
@@ -188,17 +196,23 @@ impl Arena {
         request.bearer_auth(key).send().await.unwrap()
     }
 
+    /// Create a user, as if they had opened a link from an email. Returns their session.
+    async fn sign_up(&self, username: &str) -> String {
+        sqlx::query(
+            "INSERT INTO sign_ins (token_hash, email)
+             VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), $1 || '@example.com')",
+        )
+        .bind(username)
+        .execute(&self.db)
+        .await
+        .unwrap();
+        let request = json!({ "token": username, "username": username });
+        session(&self.post("/api/auth/finish", &request).await).expect("not signed in")
+    }
+
     /// Create a user and return their API key.
     async fn register(&self, username: &str) -> String {
-        let request = json!({
-            "username": username,
-            "email": format!("{username}@example.com"),
-            "key_name": "test",
-        });
-        let response = self.post("/api/auth/register", &request).await;
-        assert!(response.status().is_success());
-        let body: Value = response.json().await.unwrap();
-        body["api_key"].as_str().unwrap().to_string()
+        self.create_key(&self.sign_up(username).await).await
     }
 
     async fn submit(&self, key: &str, mode: &str, suite: &str) -> Uuid {
@@ -627,6 +641,56 @@ async fn holds_suspicious_solvers_for_review() {
     arena.delete().await;
 }
 
+/// The session that a response starts.
+fn session(response: &Response) -> Option<String> {
+    let cookie = response.headers().get("set-cookie")?.to_str().unwrap();
+    assert!(cookie.contains("; HttpOnly; SameSite=Lax"));
+    let (token, _) = cookie.strip_prefix("session=")?.split_once(';')?;
+    Some(token.to_string())
+}
+
+/// Stands in for an email service. Returns its address, and the emails it receives.
+async fn fake_mail_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("smtp://{}", listener.local_addr().unwrap());
+    let (sender, emails) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (reader, mut writer) = stream.split();
+            let mut lines = BufReader::new(reader).lines();
+            writer.write_all(b"220 test\r\n").await.unwrap();
+            let (mut email, mut in_data) = (String::new(), false);
+            while let Ok(Some(line)) = lines.next_line().await {
+                let answer = match line.as_str() {
+                    "." if in_data => {
+                        in_data = false;
+                        sender.send(std::mem::take(&mut email)).unwrap();
+                        "250 ok"
+                    }
+                    _ if in_data => {
+                        email += &format!("{line}\n");
+                        continue;
+                    }
+                    "DATA" => {
+                        in_data = true;
+                        "354 go on"
+                    }
+                    "QUIT" => "221 bye",
+                    _ => "250 ok",
+                };
+                let answer = format!("{answer}\r\n");
+                if writer.write_all(answer.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (url, emails)
+}
+
 /// Stands in for GitHub and ORCID. Each code belongs to one account.
 async fn fake_provider() -> String {
     use axum::{
@@ -681,52 +745,49 @@ async fn links_accounts() {
         ("ORCID_URL", &fake),
     ];
     let arena = Arena::start(1, &settings).await;
-    let providers = arena.get("/api/auth/providers").await;
-    assert_eq!(providers.as_array().unwrap().len(), 2);
-    assert!(!providers.to_string().contains("secret"));
+    let options = arena.get("/api/auth/providers").await;
+    assert_eq!(options["providers"].as_array().unwrap().len(), 2);
+    assert_eq!(options["email"], false, "not set up");
+    assert!(!options.to_string().contains("secret"));
 
-    let (mut ann, bob) = (arena.register("ann").await, arena.register("bob").await);
+    let (ann, bob) = (arena.sign_up("ann").await, arena.sign_up("bob").await);
     let github = json!({ "provider": "github", "code": "octocat", "code_verifier": "verifier" });
     let orcid = json!({ "provider": "orcid", "code": "researcher" });
 
-    // Only with a valid key and code
-    assert_eq!(
-        arena.link("wrong", github.clone()).await.status(),
-        StatusCode::UNAUTHORIZED
-    );
+    // Only with a valid session and code
+    let response = arena.link("wrong", &github).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     for code in ["expired", "wrong"] {
         let request = json!({ "provider": "github", "code": code, "code_verifier": "verifier" });
-        assert_eq!(
-            arena.link(&ann, request).await.status(),
-            StatusCode::BAD_REQUEST
-        );
+        let response = arena.link(&ann, &request).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let response = arena.post("/api/auth/oauth", &request).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
     let request = json!({ "provider": "nope", "code": "octocat" });
-    assert_eq!(
-        arena.link(&ann, request).await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        arena.account(&ann).await,
-        json!({ "username": "ann", "linked": [] })
-    );
+    let response = arena.link(&ann, &request).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(arena.account(&ann).await["linked"], json!([]));
 
     // Twice, because people may repeat it after changing their name
     for request in [&github, &orcid, &github] {
-        assert_eq!(
-            arena.link(&ann, request.clone()).await.status(),
-            StatusCode::OK
-        );
+        assert_eq!(arena.link(&ann, request).await.status(), StatusCode::OK);
     }
     let github_link = json!({ "provider": "github", "handle": "octocat" });
     let orcid_link = json!({ "provider": "orcid", "handle": "0000-0001" });
     assert_eq!(
-        arena.account(&ann).await["linked"],
-        json!([github_link, orcid_link])
+        arena.account(&ann).await,
+        json!({
+            "username": "ann",
+            "email": "ann@example.com",
+            "has_api_key": false,
+            "linked": [github_link, orcid_link],
+        })
     );
 
     // Everyone sees it
-    arena.submit(&ann, "plan", "empty").await;
+    let key = arena.create_key(&ann).await;
+    arena.submit(&key, "plan", "empty").await;
     arena.all_finished().await;
     let level = "/api/leaderboard/level?map_name=empty-8-8.map&num_agents=10\
                  &scenario_id=scen-even/empty-8-8-even-1.scen";
@@ -738,90 +799,187 @@ async fn links_accounts() {
         );
     }
 
-    // An account belongs to whoever linked it last, since they own it
-    assert_eq!(arena.link(&bob, github).await.status(), StatusCode::OK);
-    assert_eq!(arena.account(&bob).await["linked"], json!([github_link]));
-    assert_eq!(arena.account(&ann).await["linked"], json!([orcid_link]));
-
-    // Signing in to a linked account replaces a lost key
-    let researcher = json!({ "provider": "orcid", "code": "researcher" });
-    let response = arena.post("/api/auth/recover", &researcher).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let recovered: Value = response.json().await.unwrap();
-    assert_eq!(recovered["username"], "ann");
-    let old = std::mem::replace(&mut ann, recovered["api_key"].as_str().unwrap().to_string());
-    assert_eq!(arena.account(&old).await["error"], "Invalid API key");
-    assert_eq!(arena.account(&ann).await["linked"], json!([orcid_link]));
-    let expired = json!({ "provider": "github", "code": "expired", "code_verifier": "verifier" });
-    let response = arena.post("/api/auth/recover", &expired).await;
+    // Nobody can take it from someone who may need it to sign in
+    let response = arena.link(&bob, &github).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(arena.account(&bob).await["linked"], json!([]));
 
-    // So does asking for a new one
-    let response = arena
-        .client
-        .post(format!("{}/api/account/key", arena.url))
-        .bearer_auth(&ann)
-        .send()
-        .await
-        .unwrap();
-    let replaced: Value = response.json().await.unwrap();
-    let old = std::mem::replace(&mut ann, replaced["api_key"].as_str().unwrap().to_string());
-    assert_eq!(arena.account(&old).await["error"], "Invalid API key");
-    assert_eq!(arena.account(&ann).await["username"], "ann");
-    assert_eq!(arena.account(&bob).await["username"], "bob", "not affected");
+    // It opens the account it is linked to
+    let response = arena.post("/api/auth/oauth", &orcid).await;
+    let again = session(&response).unwrap();
+    assert_eq!(arena.account(&again).await["username"], "ann");
+    let unlink = |session: String, provider: &str| {
+        let path = format!("/api/account/links/{provider}");
+        let arena = &arena;
+        async move {
+            let response = arena.signed_in(Method::DELETE, &path, &session, json!({}));
+            response.await.status()
+        }
+    };
+    for provider in ["github", "orcid"] {
+        let status = unlink(ann.clone(), provider).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
 
-    let url = format!("{}/api/account/links/orcid", arena.url);
-    let response = arena
-        .client
-        .delete(url)
-        .bearer_auth(&ann)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    assert_eq!(arena.account(&ann).await["linked"], json!([]));
-    let response = arena.post("/api/auth/recover", &researcher).await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND, "not linked now");
+    // Now it belongs to nobody, so it can be used for a new account
+    let response = arena.post("/api/auth/oauth", &github).await;
+    assert_eq!(session(&response), None);
+    let result: Value = response.json().await.unwrap();
+    assert_eq!(result["suggested_username"], "octocat");
+    let request = json!({ "token": result["token"], "username": "octocat" });
+    let octocat = session(&arena.post("/api/auth/finish", &request).await).unwrap();
+    assert_eq!(
+        arena.account(&octocat).await,
+        json!({
+            "username": "octocat", "email": null, "has_api_key": false, "linked": [github_link],
+        })
+    );
+    // That is the only way to sign in, until there is another
+    let status = unlink(octocat.clone(), "github").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(arena.link(&octocat, &orcid).await.status(), StatusCode::OK);
+    assert_eq!(unlink(octocat, "github").await, StatusCode::NO_CONTENT);
     arena.delete().await;
 }
 
 #[tokio::test]
-async fn checks_sign_ups() {
-    let arena = Arena::start(0, &[]).await;
-    let sign_up = |username: &str, email: &str| {
-        let request = json!({ "username": username, "email": email, "key_name": "test" });
-        let arena = &arena;
-        async move {
-            let response = arena.post("/api/auth/register", &request).await;
-            let status = response.status();
-            let body: Value = response.json().await.unwrap();
-            (status, body["error"].as_str().unwrap_or("").to_string())
-        }
+async fn signs_in_with_email() {
+    let (mail_url, mut emails) = fake_mail_server().await;
+    let settings = [
+        ("SITE_URL", "https://mapf.test"),
+        ("CORS_ALLOWED_ORIGINS", "https://mapf.test"),
+        ("SMTP_URL", mail_url.as_str()),
+        ("MAIL_FROM", "mapf.dev <hello@mapf.test>"),
+    ];
+    let arena = Arena::start(0, &settings).await;
+    assert_eq!(arena.get("/api/auth/providers").await["email"], true);
+    let mut ask = async |email: &str| {
+        let response = arena
+            .post("/api/auth/email", &json!({ "email": email }))
+            .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let email = emails.recv().await.unwrap();
+        // As mail apps decode it
+        let email = email.replace("=\n", "").replace("=3D", "=");
+        let (_, rest) = email
+            .split_once("https://mapf.test/account#token=")
+            .unwrap();
+        (rest[..32].to_string(), email)
     };
-    assert_eq!(sign_up("Ann", "ann@example.com").await.0, StatusCode::OK);
-    for (username, email, expected) in [
-        ("ann", "other@example.com", "username is taken"),
-        ("bob", "ANN@example.com", "email address"),
-        ("bob b", "bob@example.com", "Usernames have"),
-        ("bob", "bob", "Invalid email"),
-    ] {
-        let (status, error) = sign_up(username, email).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert!(error.contains(expected), "expected {expected}, got {error}");
-    }
-    // Nothing is left of failed ones
-    assert_eq!(sign_up("bob", "bob@example.com").await.0, StatusCode::OK);
-    assert_eq!(arena.count("SELECT COUNT(*) FROM users").await, 2);
-    assert_eq!(arena.count("SELECT COUNT(*) FROM api_keys").await, 2);
+    let finish = async |token: &str, username: Option<&str>| {
+        let request = json!({ "token": token, "username": username });
+        let response = arena.post("/api/auth/finish", &request).await;
+        let session = session(&response);
+        (session, response.json::<Value>().await.unwrap())
+    };
 
-    let mut created = 2;
+    // New users pick a name, and can try again if it isn't possible
+    let (token, email) = ask("ann@example.com").await;
+    assert!(email.contains("To: ann@example.com") && email.contains("hello@mapf.test"));
+    let (session, result) = finish(&token, None).await;
+    assert_eq!((session, &result["signed_in"]), (None, &json!(false)));
+    assert_eq!(
+        finish(&token, Some("ann b")).await.1["error"],
+        "Usernames have up to 40 characters: a-z, 0-9, and - _ ."
+    );
+    let ann = finish(&token, Some("Ann")).await.0.unwrap();
+    assert_eq!(arena.account(&ann).await["username"], "Ann");
+    assert!(finish(&token, None).await.1["error"]
+        .as_str()
+        .unwrap()
+        .contains("already used"));
+
+    // Names are taken whatever their case, and nothing is left of failed attempts
+    let (token, _) = ask("bob@example.com").await;
+    let error = finish(&token, Some("ann")).await.1["error"].clone();
+    assert_eq!(error, "This username is taken");
+    assert_eq!(arena.count("SELECT COUNT(*) FROM users").await, 1);
+    assert!(finish(&token, Some("bob")).await.0.is_some());
+
+    // The same address is the same user
+    let (token, _) = ask("ANN@example.com").await;
+    let again = finish(&token, None).await.0.unwrap();
+    assert_eq!(arena.account(&again).await["username"], "Ann");
+
+    // Links don't work for long
+    let (token, _) = ask("ann@example.com").await;
+    sqlx::query("UPDATE sign_ins SET created_at = NOW() - INTERVAL '16 minutes'")
+        .execute(&arena.db)
+        .await
+        .unwrap();
+    assert!(finish(&token, None).await.0.is_none());
+
+    // Nobody can flood an inbox
+    for _ in 0..4 {
+        ask("ann@example.com").await;
+    }
+    let request = json!({ "email": "Ann@example.com" });
+    let response = arena.post("/api/auth/email", &request).await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Keys can only submit solvers. A new one replaces the old one
+    let old = arena.create_key(&ann).await;
+    let key = arena.create_key(&ann).await;
+    assert_eq!(arena.account(&ann).await["has_api_key"], true);
+    let request = json!({ "solver_name": "x", "suite": "nope" });
+    for (key, expected) in [
+        (&old, StatusCode::UNAUTHORIZED),
+        (&key, StatusCode::NOT_FOUND),
+    ] {
+        let response = arena.upload("/api/submit", key, solver("plan"), request.clone());
+        assert_eq!(response.await.status(), expected);
+    }
+    for path in ["/api/account/key", "/api/account/links"] {
+        let url = format!("{}{path}", arena.url);
+        let request = arena.client.post(url).bearer_auth(&key).json(&json!({
+            "provider": "github", "code": "octocat"
+        }));
+        let status = request.send().await.unwrap().status();
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    // Other websites can't use the session, and ours may
+    for (origin, expected) in [
+        ("https://evil.test", StatusCode::UNAUTHORIZED),
+        ("https://mapf.test", StatusCode::OK),
+    ] {
+        let response = arena
+            .client
+            .post(format!("{}/api/account/key", arena.url))
+            .header("cookie", format!("session={again}"))
+            .header("origin", origin)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        let allowed = response.headers().get("access-control-allow-origin");
+        assert_eq!(allowed.is_some(), expected == StatusCode::OK);
+    }
+
+    // Signing out ends this session only
+    arena
+        .signed_in(Method::DELETE, "/api/auth/session", &again, json!({}))
+        .await;
+    assert_eq!(
+        arena.account(&again).await["error"],
+        "You are not signed in"
+    );
+    assert_eq!(arena.account(&ann).await["username"], "Ann");
+    arena.delete().await;
+}
+
+#[tokio::test]
+async fn limits_sign_ins() {
+    let arena = Arena::start(0, &[]).await;
+    let mut sent = 0;
     let last = loop {
-        let (status, _) = sign_up(&format!("u{created}"), &format!("u{created}@b.dk")).await;
-        if status != StatusCode::OK {
+        let request = json!({ "email": format!("u{sent}@example.com") });
+        let status = arena.post("/api/auth/email", &request).await.status();
+        if status != StatusCode::NO_CONTENT {
             break status;
         }
-        created += 1;
-        assert!(created < 100, "no limit");
+        sent += 1;
+        assert!(sent < 200, "no limit");
     };
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
     arena.delete().await;

@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    auth::AuthenticatedUser,
+    auth::Submitter,
     benchmark::{self, Problem},
     bounds::{self, Bound},
     db::NewSubmission,
@@ -222,7 +222,7 @@ pub async fn verify(
 /// Queue a solver to run on a whole suite of levels (requires authentication)
 pub async fn submit(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    auth: Submitter,
     multipart: Multipart,
 ) -> Result<(StatusCode, Json<SubmitQueued>)> {
     let (wasm_bytes, req): (_, SubmitRequest) =
