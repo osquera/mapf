@@ -1393,6 +1393,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapf-lacam"
+version = "0.1.0"
+dependencies = [
+ "mapf-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "mapf-optimal"
 version = "0.1.0"
 dependencies = [

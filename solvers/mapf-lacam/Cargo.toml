@@ -1,0 +1,14 @@
+[package]
+name = "mapf-lacam"
+version = "0.1.0"
+edition = "2021"
+description = "The solver that runs in the browser"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dev-dependencies]
+mapf-core = { path = "../mapf-core" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
