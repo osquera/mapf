@@ -14,10 +14,6 @@
 	let solverName = $state('');
 	let apiKey = $state('');
 
-	let username = $state('');
-	let email = $state('');
-	let newApiKey: string | null = $state(null);
-
 	let busy = $state(false);
 	let error: string | null = $state(null);
 	let submission = $state<SubmissionStatus | null>(null);
@@ -62,15 +58,6 @@
 		} finally {
 			busy = false;
 		}
-	}
-
-	function handleRegister(event: SubmitEvent) {
-		event.preventDefault();
-		return attempt(async () => {
-			const result = await backendClient.register({ username, email, key_name: 'web' });
-			newApiKey = result.api_key;
-			apiKey = result.api_key;
-		});
 	}
 
 	function handleSubmit(event: SubmitEvent) {
@@ -156,6 +143,7 @@
 		API key
 		<input type="password" bind:value={apiKey} autocomplete="off" required />
 	</label>
+	<p class="hint">No API key yet? <a href="/account">Create an account</a></p>
 	<button type="submit" disabled={busy || !file || suites.length === 0}>
 		{busy ? 'Submitting...' : 'Submit solver'}
 	</button>
@@ -189,25 +177,6 @@
 		{/if}
 	</div>
 {/if}
-
-<form class="upload-area" onsubmit={handleRegister}>
-	<h2>No API key yet?</h2>
-	<label>
-		Username (shown on the leaderboard)
-		<input type="text" bind:value={username} maxlength="255" required />
-	</label>
-	<label>
-		Email
-		<input type="email" bind:value={email} maxlength="255" required />
-	</label>
-	<button type="submit" disabled={busy}>Create API key</button>
-	{#if newApiKey}
-		<div class="success">
-			Your API key is <code>{newApiKey}</code>. Save it now, it won't be shown again. You can
-			<a href="/account">link your GitHub account or ORCID iD</a> with it.
-		</div>
-	{/if}
-</form>
 
 <div class="requirements">
 	<h2>Solver Requirements</h2>
@@ -296,15 +265,6 @@
 		border-radius: 4px;
 		padding: 0.75rem;
 		color: #f44336;
-		margin-top: 1rem;
-	}
-
-	.success {
-		background: #1a4a1a;
-		border: 1px solid #4caf50;
-		border-radius: 4px;
-		padding: 0.75rem;
-		color: #4caf50;
 		margin-top: 1rem;
 	}
 
