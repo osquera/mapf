@@ -17,7 +17,7 @@ use crate::{
     auth::Submitter,
     benchmark::{self, Problem},
     bounds::{self, Bound},
-    db::NewSubmission,
+    db::{NewSubmission, QueuedSubmission, SubmissionLimits},
     error::{AppError, Result},
     methods,
     scoring::LevelScore,
@@ -238,16 +238,13 @@ pub async fn submit(
     let suite = suites::find(version, &req.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", req.suite)))?;
 
-    if state.db.count_pending_submissions(auth.user_id).await? >= MAX_PENDING_SUBMISSIONS_PER_USER {
-        return Err(AppError::TooManyRequests(format!(
-            "You already have {} submissions waiting",
-            MAX_PENDING_SUBMISSIONS_PER_USER
-        )));
-    }
-
     let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
     let jobs = suite.jobs().map_err(anyhow::Error::from)?;
-    let submission_id = state
+    let limits = SubmissionLimits {
+        waiting: MAX_PENDING_SUBMISSIONS_PER_USER,
+        per_day: state.config.submissions_per_day,
+    };
+    let queued = state
         .db
         .queue_submission(
             NewSubmission {
@@ -260,8 +257,25 @@ pub async fn submit(
                 wasm: &wasm_bytes,
             },
             &jobs,
+            limits,
         )
         .await?;
+    let submission_id = match queued {
+        QueuedSubmission::Queued(id) => id,
+        QueuedSubmission::TooManyWaiting => {
+            return Err(AppError::TooManyRequests(format!(
+                "You already have {MAX_PENDING_SUBMISSIONS_PER_USER} submissions waiting"
+            )))
+        }
+        QueuedSubmission::TooManyToday(minutes) => {
+            return Err(AppError::TooManyRequests(format!(
+                "You can submit {} solvers in 24 hours. Your next one is possible in {} h {} min",
+                state.config.submissions_per_day,
+                minutes / 60,
+                minutes % 60
+            )))
+        }
+    };
 
     Ok((
         StatusCode::ACCEPTED,

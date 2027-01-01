@@ -438,6 +438,46 @@ async fn ranks_submitted_solvers() {
 }
 
 #[tokio::test]
+async fn limits_submissions() {
+    let arena = Arena::start(0, &[("SUBMISSIONS_PER_DAY", "2")]).await;
+    let (ann, bob) = (arena.register("ann").await, arena.register("bob").await);
+    let submit = |key: &str| {
+        let (arena, key) = (&arena, key.to_string());
+        async move {
+            let request = json!({ "solver_name": "x", "suite": "empty" });
+            let response = arena.upload("/api/submit", &key, solver("plan"), request);
+            let response = response.await;
+            (response.status(), response.text().await.unwrap())
+        }
+    };
+
+    // Also if they arrive at the same time
+    let (a, b, c, d) = tokio::join!(submit(&ann), submit(&ann), submit(&ann), submit(&ann));
+    let (accepted, rejected): (Vec<_>, Vec<_>) = [a, b, c, d]
+        .into_iter()
+        .partition(|(status, _)| *status == StatusCode::ACCEPTED);
+    assert_eq!(accepted.len(), 2);
+    for (status, error) in rejected {
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(error.contains("possible in 24 h 0 min"), "{error}");
+    }
+    assert_eq!(submit(&bob).await.0, StatusCode::ACCEPTED);
+
+    // The first one is now more than a day old
+    sqlx::query(
+        "UPDATE solver_submissions SET submitted_at = submitted_at - INTERVAL '25 hours'
+         WHERE id = (SELECT s.id FROM solver_submissions s JOIN users u ON u.id = s.user_id
+                     WHERE u.username = 'ann' ORDER BY s.submitted_at LIMIT 1)",
+    )
+    .execute(&arena.db)
+    .await
+    .unwrap();
+    assert_eq!(submit(&ann).await.0, StatusCode::ACCEPTED);
+    assert_eq!(submit(&ann).await.0, StatusCode::TOO_MANY_REQUESTS);
+    arena.delete().await;
+}
+
+#[tokio::test]
 async fn survives_bad_solvers() {
     // Low enough to be reached before the time limit, even on a busy computer
     let limit = ("SOLVER_INSTRUCTION_LIMIT", "1000000000");

@@ -80,6 +80,20 @@ pub struct NewSubmission<'a> {
     pub wasm: &'a [u8],
 }
 
+/// How much each user may submit
+pub struct SubmissionLimits {
+    /// At most this many that haven't finished yet
+    pub waiting: i64,
+    pub per_day: i64,
+}
+
+pub enum QueuedSubmission {
+    Queued(Uuid),
+    TooManyWaiting,
+    /// The daily limit was reached, and ends in this many minutes
+    TooManyToday(i64),
+}
+
 /// A claimed job. `attempts` identifies the claim, so a worker that lost its job
 /// can't overwrite the result of the one that took over.
 #[derive(sqlx::FromRow)]
@@ -533,13 +547,48 @@ impl Database {
             .await
     }
 
-    /// Record a submission and queue one job per ladder of its suite.
+    /// Record a submission and queue one job per ladder of its suite, unless the user
+    /// has reached a limit.
     pub async fn queue_submission(
         &self,
         submission: NewSubmission<'_>,
         jobs: &[String],
-    ) -> Result<Uuid, sqlx::Error> {
+        limits: SubmissionLimits,
+    ) -> Result<QueuedSubmission, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        // One at a time for each user, or simultaneous uploads could pass the limits
+        sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+            .bind(submission.user_id)
+            .execute(&mut *tx)
+            .await?;
+        let waiting: i64 = sqlx::query_scalar(
+            // Those from before the job queue have no solver and never complete
+            "SELECT COUNT(*) FROM solver_submissions
+             WHERE user_id = $1 AND completed_at IS NULL AND wasm IS NOT NULL
+               AND rerun_of IS NULL",
+        )
+        .bind(submission.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if waiting >= limits.waiting {
+            return Ok(QueuedSubmission::TooManyWaiting);
+        }
+        // The next one is possible when the oldest of the last `per_day` is a day old
+        let minutes: Option<i64> = sqlx::query_scalar(
+            "SELECT CEIL(EXTRACT(EPOCH FROM submitted_at + INTERVAL '24 hours' - NOW()) / 60)::bigint
+             FROM solver_submissions
+             WHERE user_id = $1 AND rerun_of IS NULL
+               AND submitted_at > NOW() - INTERVAL '24 hours'
+             ORDER BY submitted_at DESC OFFSET $2 - 1 LIMIT 1",
+        )
+        .bind(submission.user_id)
+        .bind(limits.per_day)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(minutes) = minutes {
+            return Ok(QueuedSubmission::TooManyToday(minutes));
+        }
+
         let submission_id: Uuid = sqlx::query_scalar(
             "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version, method)
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
@@ -559,7 +608,7 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(submission_id)
+        Ok(QueuedSubmission::Queued(submission_id))
     }
 
     pub async fn get_submission(&self, id: Uuid) -> Result<Option<Submission>, sqlx::Error> {
@@ -609,18 +658,6 @@ impl Database {
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM jobs WHERE status <> 'done' AND submission_id IS NULL",
         )
-        .fetch_one(&self.pool)
-        .await
-    }
-
-    pub async fn count_pending_submissions(&self, user_id: Uuid) -> Result<i64, sqlx::Error> {
-        sqlx::query_scalar(
-            // Those from before the job queue have no solver and never complete
-            "SELECT COUNT(*) FROM solver_submissions
-             WHERE user_id = $1 AND completed_at IS NULL AND wasm IS NOT NULL
-               AND rerun_of IS NULL",
-        )
-        .bind(user_id)
         .fetch_one(&self.pool)
         .await
     }

@@ -98,6 +98,10 @@
 			</li>
 			<li>The file can be at most 10 MB.</li>
 			<li>
+				You can submit 5 solvers in 24 hours, and have 3 waiting at a time. Runs in the
+				<a href="/playground">Playground</a> don't count.
+			</li>
+			<li>
 				There are no files, network, arguments or environment variables. Anything printed is thrown
 				away.
 			</li>
