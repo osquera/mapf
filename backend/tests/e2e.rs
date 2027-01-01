@@ -437,6 +437,73 @@ async fn ranks_submitted_solvers() {
     arena.delete().await;
 }
 
+/// Stands in for doi.org, where one paper exists. Returns its address.
+async fn fake_doi_site() -> String {
+    use axum::{http::HeaderMap, routing::get, Json};
+
+    async fn paper(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+        if headers["accept"] != "application/vnd.citationstyles.csl+json" {
+            return Err(StatusCode::NOT_ACCEPTABLE);
+        }
+        Ok(Json(json!({
+            "title": "A New Solver",
+            "author": [{ "given": "Ann", "family": "Li" }],
+            "issued": { "date-parts": [[2026, 5]] },
+        })))
+    }
+    let app = axum::Router::new().route("/10.48550/arXiv.2601.00001", get(paper));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn links_papers() {
+    let arena = Arena::start(1, &[("DOI_URL", &fake_doi_site().await)]).await;
+    let ann = arena.register("ann").await;
+    let link = "https://arxiv.org/abs/2601.00001v2";
+    let submit = |request: Value| arena.upload("/api/submit", &ann, solver("plan"), request);
+
+    for (paper, method) in [
+        ("https://example.com", None),
+        ("10.9999/missing", None),
+        (link, Some("cbs")),
+    ] {
+        let request =
+            json!({ "solver_name": "x", "suite": "empty", "paper": paper, "method": method });
+        assert_eq!(submit(request).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let request = json!({ "solver_name": "x", "suite": "empty", "paper": link });
+    assert_eq!(submit(request).await.status(), StatusCode::ACCEPTED);
+    arena.all_finished().await;
+
+    let paper = json!({
+        "title": "A New Solver", "authors": "Li", "year": 2026,
+        "url": "https://doi.org/10.48550/arXiv.2601.00001",
+    });
+    let level = "/api/leaderboard/level?map_name=empty-8-8.map&num_agents=10\
+                 &scenario_id=scen-even/empty-8-8-even-1.scen";
+    for path in ["/api/leaderboard?suite=empty", level] {
+        let entry = &arena.get(path).await["entries"][0];
+        assert_eq!((&entry["paper"], &entry["method"]), (&paper, &Value::Null));
+    }
+
+    // Only for people who submit
+    let url = format!("{}/api/papers?reference={link}", arena.url);
+    let response = arena.client.get(&url).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = arena
+        .client
+        .get(&url)
+        .bearer_auth(&ann)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.json::<Value>().await.unwrap(), paper);
+    arena.delete().await;
+}
+
 #[tokio::test]
 async fn limits_submissions() {
     let arena = Arena::start(0, &[("SUBMISSIONS_PER_DAY", "2")]).await;

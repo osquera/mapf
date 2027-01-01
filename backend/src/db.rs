@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{
     postgres::{PgArguments, PgPoolOptions},
     query::QueryAs,
+    types::Json,
     PgConnection, PgExecutor, PgPool, Postgres,
 };
 use uuid::Uuid;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 use crate::auth::SESSION_DAYS;
 use crate::{
     oauth::Identity,
+    papers::Paper,
     scoring::LevelScore,
     secret::{self, Limits, Sample},
     suites::{self, Suite},
@@ -74,6 +76,7 @@ pub struct NewSubmission<'a> {
     pub user_id: Uuid,
     pub solver_name: &'a str,
     pub method: Option<&'a str>,
+    pub paper: Option<Paper>,
     pub version: i32,
     pub suite: &'a str,
     pub wasm_hash: &'a str,
@@ -191,7 +194,7 @@ const ENTRIES: &str = "scores AS (
         GROUP BY submission_id
     ), entries AS (
         SELECT s.id AS submission_id, s.user_id, u.username, u.github, u.orcid, s.solver_name,
-            s.method, s.submitted_at,
+            s.method, s.paper, s.submitted_at,
             COALESCE(solved, 0) AS solved,
             COALESCE(optimal, 0) AS optimal,
             COALESCE(score, 0) AS score,
@@ -590,8 +593,8 @@ impl Database {
         }
 
         let submission_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version, method)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version, method, paper)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(submission.user_id)
         .bind(submission.solver_name)
@@ -600,6 +603,7 @@ impl Database {
         .bind(submission.wasm)
         .bind(submission.version)
         .bind(submission.method)
+        .bind(submission.paper.map(Json))
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO jobs (submission_id, request) SELECT $1, UNNEST($2::text[])")
@@ -948,9 +952,9 @@ impl Database {
                 "WITH rerun AS (
                     INSERT INTO solver_submissions
                         (user_id, solver_name, suite, wasm_hash, wasm, submitted_at,
-                         method, version, rerun_of)
+                         method, paper, version, rerun_of)
                     SELECT user_id, solver_name, suite, wasm_hash, wasm, submitted_at,
-                        method, $2, id
+                        method, paper, $2, id
                     FROM solver_submissions WHERE id = $1
                     RETURNING id
                  )
@@ -1011,7 +1015,7 @@ impl Database {
         sqlx::query_as::<_, LevelEntry>(&format!(
             "WITH entries AS (
                 SELECT DISTINCT ON (s.user_id, s.solver_name)
-                    r.submission_id, u.username, u.github, u.orcid, s.solver_name, s.method,
+                    r.submission_id, u.username, u.github, u.orcid, s.solver_name, s.method, s.paper,
                     s.submitted_at,
                     r.score, r.optimal, r.cost, r.makespan, r.instruction_count,
                     EXISTS (
@@ -1049,6 +1053,8 @@ pub struct SuiteEntry {
     pub orcid: Option<String>,
     pub solver_name: String,
     pub method: Option<String>,
+    /// Linked by the author instead of choosing a method
+    pub paper: Option<Json<Paper>>,
     pub solved: i64,
     /// Levels solved with a cost known to be the lowest possible
     pub optimal: i64,
@@ -1066,6 +1072,8 @@ pub struct LevelEntry {
     pub orcid: Option<String>,
     pub solver_name: String,
     pub method: Option<String>,
+    /// Linked by the author instead of choosing a method
+    pub paper: Option<Json<Paper>>,
     pub score: f64,
     pub optimal: Option<bool>,
     pub cost: i64,

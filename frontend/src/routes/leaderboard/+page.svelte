@@ -13,6 +13,7 @@
 	import AccountLink from '$lib/components/AccountLink.svelte';
 	import Field from '$lib/components/Field.svelte';
 	import Notice from '$lib/components/Notice.svelte';
+	import { cite } from '$lib/papers';
 	import { mapPapers, scenarioLabel, suiteLabel } from '$lib/suites';
 
 	let versions = $state<Versions | null>(null);
@@ -122,7 +123,7 @@
 	</td>
 {/snippet}
 
-{#snippet methodCell(id: string | null)}
+{#snippet methodCell({ method: id, paper }: SuiteEntry | LevelEntry)}
 	{@const method = methods.find((m) => m.id === id)}
 	<td class="hidden py-3 pr-4 text-sm md:table-cell">
 		{#if method}
@@ -130,6 +131,8 @@
 			<a href={url} target="_blank" rel="noopener" title="{title}, {authors}, {year}"
 				>{method.name}</a
 			>
+		{:else if paper}
+			<a href={paper.url} target="_blank" rel="noopener" title={paper.title}>{cite(paper)}</a>
 		{:else}
 			{id ?? '–'}
 		{/if}
@@ -260,7 +263,7 @@
 				<tr>
 					<td class="py-3 pr-3 font-mono text-sm text-muted">{i + 1}</td>
 					{@render solverCell(entry, entry.has_solution ? replayUrl(entry) : undefined)}
-					{@render methodCell(entry.method)}
+					{@render methodCell(entry)}
 					{@render scoreCell(entry.score)}
 					{@render number(`${entry.cost.toLocaleString()}${entry.optimal ? ' ✓' : ''}`, true)}
 					{@render number(entry.makespan.toLocaleString())}
@@ -272,7 +275,7 @@
 				<tr>
 					<td class="py-3 pr-3 font-mono text-sm text-muted">{i + 1}</td>
 					{@render solverCell(entry)}
-					{@render methodCell(entry.method)}
+					{@render methodCell(entry)}
 					{@render scoreCell(entry.score)}
 					{@render number(`${entry.solved}/${overall.levels}`, true)}
 					{@render number(String(entry.optimal))}
@@ -315,7 +318,7 @@
 			{#each overall.earlier as entry}
 				<tr>
 					{@render solverCell(entry)}
-					{@render methodCell(entry.method)}
+					{@render methodCell(entry)}
 					{@render number(`${entry.rank} in version ${entry.version}`, true)}
 					{@render number(entry.score.toFixed(1), true)}
 					{@render number(`${entry.solved}/${entry.levels}`)}

@@ -34,12 +34,20 @@ const versions = (ranked: number, open: number) => ({
 	open
 });
 
+const paper = {
+	title: 'A New Solver',
+	authors: 'Li et al.',
+	year: 2026,
+	url: 'https://doi.org/10.48550/arXiv.2601.00001'
+};
+
 const entry = (username: string, solver_name: string) => ({
 	username,
 	solver_name,
 	github: username === 'ann' ? 'octocat' : null,
 	orcid: username === 'ann' ? '0000-0001' : null,
 	method: username === 'ann' ? 'cbs' : null,
+	paper: username === 'bob' ? paper : null,
 	score: 71.23,
 	optimal: 1,
 	solved: 2,
@@ -103,9 +111,25 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	]);
 
 	await page.getByLabel('Level').selectOption({ label: 'maze-32-32-2-even-1' });
-	await expect(cells).toHaveText(['1', /^level-2\s+bob\s*$/, '–', '71.2', '12 ✓', '9', '5']);
+	await expect(cells).toHaveText([
+		'1',
+		/^level-2\s+bob\s*$/,
+		'Li et al., 2026',
+		'71.2',
+		'12 ✓',
+		'9',
+		'5'
+	]);
 	await page.getByLabel('Agents').selectOption('10');
-	await expect(cells).toHaveText(['1', /^level-10\s+bob\s*$/, '–', '71.2', '12', '9', '5']);
+	await expect(cells).toHaveText([
+		'1',
+		/^level-10\s+bob\s*$/,
+		'Li et al., 2026',
+		'71.2',
+		'12',
+		'9',
+		'5'
+	]);
 });
 
 test('leaderboard shows other versions and solvers from earlier ones', async ({ page }) => {
@@ -128,7 +152,7 @@ test('leaderboard shows other versions and solvers from earlier ones', async ({ 
 	await expect(ranking).toContainText('v2-all');
 	await expect(earlier.locator('tbody td')).toHaveText([
 		/^old\s+bob\s*$/,
-		'–',
+		'Li et al., 2026',
 		'34 in version 1',
 		'71.2',
 		'2/2'
@@ -224,4 +248,31 @@ test('pages explain when the backend is unavailable', async ({ page }) => {
 	await expect(page.getByRole('alert')).toContainText('Failed to load the leaderboard');
 	await page.goto('/upload');
 	await expect(page.getByRole('alert')).toContainText('could not be reached');
+});
+
+test('upload page links a paper of your own', async ({ page }) => {
+	await mockBackend(page, {
+		'/api/suites': () => suites,
+		'/api/methods': () => methods,
+		'/api/account': () => ann,
+		'/api/papers': () => paper,
+		'/api/submit': () => ({ submission_id: 'abc', levels: 2 })
+	});
+	await page.goto('/upload');
+	await page.getByLabel('Method or paper').selectOption('own-paper');
+	const link = page.getByLabel('DOI or arXiv link');
+	const lookup = page.waitForRequest('**/api/papers?*');
+	await link.fill(' https://arxiv.org/abs/2601.00001 ');
+	await link.blur();
+	expect(new URL((await lookup).url()).searchParams.get('reference')).toBe(
+		'https://arxiv.org/abs/2601.00001'
+	);
+	await expect(page.getByRole('link', { name: 'A New Solver' })).toHaveAttribute('href', paper.url);
+
+	await page.locator('input[type="file"]').setInputFiles('static/test-solver.wasm');
+	const request = page.waitForRequest('**/api/submit');
+	await page.getByRole('button', { name: 'Submit solver' }).click();
+	const sent = (await request).postData();
+	expect(sent).toContain('"paper":"https://arxiv.org/abs/2601.00001"');
+	expect(sent).not.toContain('"method"');
 });

@@ -4,7 +4,7 @@ use axum::{
     body::Bytes,
     extract::{
         multipart::{Multipart, MultipartError},
-        State,
+        Query, State,
     },
     http::StatusCode,
     Json,
@@ -20,6 +20,7 @@ use crate::{
     db::{NewSubmission, QueuedSubmission, SubmissionLimits},
     error::{AppError, Result},
     methods,
+    papers::{self, Paper},
     scoring::LevelScore,
     suites,
     validation::{self, Coordinate, GridMap},
@@ -79,6 +80,8 @@ pub struct SubmitRequest {
     pub suite: String,
     /// What it is based on, see `GET /api/methods`
     pub method: Option<String>,
+    /// Or the DOI or arXiv link of a paper
+    pub paper: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -234,9 +237,19 @@ pub async fn submit(
     if let Some(method) = req.method.as_deref().filter(|id| !methods::exists(id)) {
         return Err(AppError::BadRequest(format!("Unknown method: {method}")));
     }
+    if req.method.is_some() && req.paper.is_some() {
+        return Err(AppError::BadRequest(
+            "Choose either a method or a paper".to_string(),
+        ));
+    }
     let version = state.db.versions().await?.open;
     let suite = suites::find(version, &req.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", req.suite)))?;
+
+    let paper = match &req.paper {
+        Some(reference) => Some(papers::find(reference).await?),
+        None => None,
+    };
 
     let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
     let jobs = suite.jobs().map_err(anyhow::Error::from)?;
@@ -251,6 +264,7 @@ pub async fn submit(
                 user_id: auth.user_id,
                 solver_name: &req.solver_name,
                 method: req.method.as_deref(),
+                paper,
                 version,
                 suite: suite.name,
                 wasm_hash: &wasm_hash,
@@ -284,6 +298,18 @@ pub async fn submit(
             levels: suite.level_count(),
         }),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PaperQuery {
+    /// DOI or arXiv link
+    pub reference: String,
+}
+
+/// GET /api/papers
+/// Look up a paper before linking it to a solver (requires authentication)
+pub async fn find_paper(_: Submitter, Query(query): Query<PaperQuery>) -> Result<Json<Paper>> {
+    Ok(Json(papers::find(&query.reference).await?))
 }
 
 fn to_json(request: &impl Serialize) -> Result<String> {

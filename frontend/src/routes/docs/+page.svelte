@@ -164,7 +164,8 @@ cargo build --release --target wasm32-wasip2</pre>
     -F 'request=&#123;"solver_name": "My solver", "suite": "all"&#125;' \
     -F wasm=@my_solver.wasm</pre>
 		<p>
-			The answer contains a <code>submission_id</code>. Its progress and results are at
+			To link a paper, add <code>"paper"</code> with its DOI or arXiv link to the request. The
+			answer contains a <code>submission_id</code>. Its progress and results are at
 			<code>/api/submissions/&lt;submission_id&gt;</code>.
 		</p>
 	</article>
