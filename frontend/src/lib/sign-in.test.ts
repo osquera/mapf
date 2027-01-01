@@ -27,6 +27,11 @@ it('returns what the backend needs, once', async () => {
 	expect(() => back({ code: 'abc', state })).toThrow('not started here');
 });
 
+it('knows when the key was lost', async () => {
+	const { searchParams } = new URL(await startSignIn(github, null));
+	expect(back({ code: 'abc', state: searchParams.get('state')! })?.apiKey).toBeNull();
+});
+
 it('rejects sign-ins from elsewhere', async () => {
 	expect(() => back({ code: 'abc', state: 'x' })).toThrow('not started here');
 	await startSignIn(github, 'key');

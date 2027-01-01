@@ -41,11 +41,6 @@ impl Database {
 // Database models
 
 #[derive(Debug, sqlx::FromRow)]
-pub struct User {
-    pub id: Uuid,
-}
-
-#[derive(Debug, sqlx::FromRow)]
 pub struct ApiKey {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -280,36 +275,43 @@ pub struct Versions {
 
 impl Database {
     // User operations
-    pub async fn create_user(&self, username: &str, email: &str) -> Result<User, sqlx::Error> {
-        sqlx::query_as::<_, User>("INSERT INTO users (username, email) VALUES ($1, $2) RETURNING *")
-            .bind(username)
-            .bind(email)
-            .fetch_one(&self.pool)
-            .await
-    }
-
-    pub async fn get_user_by_username(&self, username: &str) -> Result<Option<User>, sqlx::Error> {
-        sqlx::query_as::<_, User>("SELECT * FROM users WHERE username = $1")
-            .bind(username)
-            .fetch_optional(&self.pool)
-            .await
-    }
-
-    // API key operations
-    pub async fn create_api_key(
+    /// Create a user with their first API key. Fails if the username or email is taken,
+    /// see the unique indexes.
+    pub async fn create_user(
         &self,
-        user_id: Uuid,
+        username: &str,
+        email: &str,
         key_hash: &str,
-        name: &str,
-    ) -> Result<ApiKey, sqlx::Error> {
-        sqlx::query_as::<_, ApiKey>(
-            "INSERT INTO api_keys (user_id, key_hash, name) VALUES ($1, $2, $3) RETURNING *",
+        key_name: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "WITH new_user AS (
+                INSERT INTO users (username, email) VALUES ($1, $2) RETURNING id
+             )
+             INSERT INTO api_keys (user_id, key_hash, name) SELECT id, $3, $4 FROM new_user",
         )
-        .bind(user_id)
+        .bind(username)
+        .bind(email)
         .bind(key_hash)
-        .bind(name)
-        .fetch_one(&self.pool)
-        .await
+        .bind(key_name)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Revoke all API keys of a user and store a new one.
+    pub async fn replace_api_keys(&self, user_id: Uuid, key_hash: &str) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE api_keys SET revoked = true WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO api_keys (user_id, key_hash, name) VALUES ($1, $2, 'web')")
+            .bind(user_id)
+            .bind(key_hash)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
     }
 
     pub async fn get_api_key_by_hash(&self, key_hash: &str) -> Result<Option<ApiKey>, sqlx::Error> {
@@ -374,6 +376,21 @@ impl Database {
         .execute(&mut *tx)
         .await?;
         tx.commit().await
+    }
+
+    /// The user that has linked an account.
+    pub async fn find_linked_user(
+        &self,
+        provider: &str,
+        external_id: &str,
+    ) -> Result<Option<Uuid>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT user_id FROM linked_accounts WHERE provider = $1 AND external_id = $2",
+        )
+        .bind(provider)
+        .bind(external_id)
+        .fetch_optional(&self.pool)
+        .await
     }
 
     pub async fn unlink_account(&self, user_id: Uuid, provider: &str) -> Result<(), sqlx::Error> {

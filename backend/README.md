@@ -74,7 +74,14 @@ Rust backend for mapf.dev with WASM solver verification using wasmtime.
 
 - **POST /api/auth/register** - Create user and generate API key
   - Body: `{ username: string, email: string, key_name: string }`
-  - Returns: API key (save this!)
+  - Returns: `{ username, api_key }` (save the key!)
+  - Usernames and emails can only be used once, whatever their case. Limited to 30 an hour for each network address, together with `/api/auth/recover`
+
+- **POST /api/auth/recover** - Replace a lost API key by signing in to a linked GitHub or ORCID account
+  - Body: `{ provider, code, code_verifier? }`
+  - Returns: `{ username, api_key }`
+
+- **POST /api/account/key** - Replace the API key. The old one stops working
 
 - **GET /api/account** - The user an API key belongs to: `{ username, linked: [{ provider, handle }] }`
 

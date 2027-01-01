@@ -70,6 +70,13 @@ export interface Provider {
 	pkce: boolean;
 }
 
+/** What is left of signing in to a provider, see sign-in.ts */
+export interface SignInProof {
+	provider: string;
+	code: string;
+	verifier: string;
+}
+
 export interface Account {
 	username: string;
 	/** Shown on the leaderboard */
@@ -203,10 +210,9 @@ export interface RegisterRequest {
 	key_name: string;
 }
 
-export interface RegisterResponse {
-	user_id: string;
+export interface NewKey {
+	username: string;
 	api_key: string;
-	message: string;
 }
 
 /** Largest solver the backend accepts by default (MAX_WASM_SIZE_MB) */
@@ -363,18 +369,9 @@ export class BackendClient {
 	}
 
 	/** Link the account that the user has just signed in to */
-	async linkAccount(signIn: {
-		provider: string;
-		code: string;
-		verifier: string;
-	}): Promise<Account> {
-		const { provider, code, verifier } = signIn;
-		const { headers } = this.authorized();
-		return this.get('/api/account/links', {
-			method: 'POST',
-			headers: { ...headers, 'Content-Type': 'application/json' },
-			body: JSON.stringify({ provider, code, code_verifier: verifier })
-		});
+	async linkAccount({ provider, code, verifier }: SignInProof): Promise<Account> {
+		const request = { provider, code, code_verifier: verifier };
+		return this.post('/api/account/links', request, this.authorized().headers);
 	}
 
 	async unlinkAccount(provider: string): Promise<void> {
@@ -389,6 +386,14 @@ export class BackendClient {
 		return { headers: { Authorization: `Bearer ${this.apiKey}` } };
 	}
 
+	private post<T>(path: string, body: object, headers = {}): Promise<T> {
+		return this.get(path, {
+			method: 'POST',
+			headers: { ...headers, 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+	}
+
 	private async get<T>(path: string, init?: RequestInit): Promise<T> {
 		const response = await fetch(`${this.baseUrl}${path}`, init);
 		if (!response.ok) {
@@ -398,24 +403,19 @@ export class BackendClient {
 		return response.json();
 	}
 
-	/**
-	 * Register a new user and get an API key
-	 */
-	async register(request: RegisterRequest): Promise<RegisterResponse> {
-		const response = await fetch(`${this.baseUrl}/api/auth/register`, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json'
-			},
-			body: JSON.stringify(request)
-		});
+	/** Register a new user and get an API key */
+	async register(request: RegisterRequest): Promise<NewKey> {
+		return this.post('/api/auth/register', request);
+	}
 
-		if (!response.ok) {
-			const error = await response.json();
-			throw new Error(error.error || 'Registration failed');
-		}
+	/** Replace a lost API key, with the linked account that the user has just signed in to */
+	async recoverKey({ provider, code, verifier }: SignInProof): Promise<NewKey> {
+		return this.post('/api/auth/recover', { provider, code, code_verifier: verifier });
+	}
 
-		return response.json();
+	/** Replace the API key, after which the old one doesn't work any more */
+	async replaceKey(): Promise<NewKey> {
+		return this.post('/api/account/key', {}, this.authorized().headers);
 	}
 
 	/**

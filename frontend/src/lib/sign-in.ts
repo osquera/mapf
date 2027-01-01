@@ -1,4 +1,4 @@
-import type { Provider } from './api';
+import type { Provider, SignInProof } from './api';
 
 const STORAGE_KEY = 'sign-in';
 
@@ -7,14 +7,12 @@ interface Pending {
 	provider: string;
 	state: string;
 	verifier: string;
-	apiKey: string;
+	apiKey: string | null;
 }
 
-export interface SignIn {
-	provider: string;
-	code: string;
-	verifier: string;
-	apiKey: string;
+export interface SignIn extends SignInProof {
+	/** Null if the user signed in because they lost it */
+	apiKey: string | null;
 }
 
 function base64Url(bytes: Uint8Array): string {
@@ -27,7 +25,7 @@ function base64Url(bytes: Uint8Array): string {
 const randomText = () => base64Url(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Remember a new sign-in, and return the address where the user can do it */
-export async function startSignIn(provider: Provider, apiKey: string): Promise<string> {
+export async function startSignIn(provider: Provider, apiKey: string | null): Promise<string> {
 	const pending = { provider: provider.id, state: randomText(), verifier: randomText(), apiKey };
 	const url = new URL(provider.authorize_url);
 	url.searchParams.set('state', pending.state);

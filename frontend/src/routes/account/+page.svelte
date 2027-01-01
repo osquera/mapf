@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
-	import { backendClient, type Account, type Provider } from '$lib/api';
+	import { backendClient, type Account, type NewKey, type Provider } from '$lib/api';
 	import AccountLink from '$lib/components/AccountLink.svelte';
 	import Button from '$lib/components/Button.svelte';
 	import Field from '$lib/components/Field.svelte';
@@ -14,8 +14,10 @@
 	let username = $state('');
 	let email = $state('');
 	let apiKey = $state('');
-	/** Only set right after creating an account */
+	/** Only set right after it was created */
 	let newKey: string | null = $state(null);
+	/** Whether the new key replaced another one */
+	let replaced = $state(false);
 	/** Null until the visitor tries to copy the new key */
 	let copied: boolean | null = $state(null);
 	let account = $state<Account | null>(null);
@@ -33,6 +35,10 @@
 			providers = await backendClient.getProviders();
 			const signIn = finishSignIn(params);
 			if (!signIn) return;
+			if (signIn.apiKey === null) {
+				await showReplacement(await backendClient.recoverKey(signIn));
+				return;
+			}
 			apiKey = signIn.apiKey;
 			backendClient.setApiKey(apiKey);
 			account = await backendClient.getAccount();
@@ -67,12 +73,34 @@
 		event.preventDefault();
 		return attempt('create', async () => {
 			const name = username.trim();
-			const result = await backendClient.register({ username: name, email, key_name: 'web' });
-			apiKey = newKey = result.api_key;
-			backendClient.setApiKey(apiKey);
+			showKey(await backendClient.register({ username: name, email, key_name: 'web' }));
 			account = { username: name, linked: [] };
 		});
 	}
+
+	function showKey({ api_key }: NewKey) {
+		apiKey = newKey = api_key;
+		copied = null;
+		backendClient.setApiKey(api_key);
+	}
+
+	async function showReplacement(key: NewKey) {
+		replaced = true;
+		showKey(key);
+		account ??= { username: key.username, linked: [] };
+		account = await backendClient.getAccount();
+	}
+
+	const replaceKey = () =>
+		attempt('page', async () => {
+			if (!confirm('Replace your API key? The current one will stop working.')) return;
+			await showReplacement(await backendClient.replaceKey());
+		});
+
+	const recover = (provider: Provider) =>
+		attempt('open', async () => {
+			location.assign(await startSignIn(provider, null));
+		});
 
 	function handleOpen(event: SubmitEvent) {
 		event.preventDefault();
@@ -103,8 +131,12 @@
 		});
 
 	/** Move on to what replaced the form, which also makes screen readers read it */
-	function focus(node: HTMLElement, active: boolean) {
-		if (active) node.focus();
+	function focus(node: HTMLElement, active: unknown) {
+		const update = (active: unknown) => {
+			if (active) node.focus();
+		};
+		update(active);
+		return { update };
 	}
 </script>
 
@@ -132,11 +164,15 @@
 	{#if newKey}
 		<section class="mt-10 max-w-2xl">
 			<h2 class="border-b border-ink pb-2 text-xl font-semibold tracking-tight">
-				Save your API key
+				Save your {replaced ? 'new' : ''} API key
 			</h2>
 			<p id="key-warning" class="mt-4">
-				Your account has been created. Copy the key now and keep it somewhere safe:
-				<strong class="font-semibold">it can't be shown again, or replaced if you lose it.</strong>
+				{replaced ? 'Your old key no longer works.' : 'Your account has been created.'}
+				Copy the key now and keep it somewhere safe:
+				<strong class="font-semibold">it can't be shown again.</strong>
+				{#if account.linked.length === 0 && providers.length > 0}
+					If you lose it, you can only get a new one with a linked account, so link one below.
+				{/if}
 			</p>
 			<div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
 				<div class="sm:w-96">
@@ -148,7 +184,7 @@
 							aria-describedby="key-warning"
 							onfocus={(e) => e.currentTarget.select()}
 							oncopy={() => (copied = true)}
-							use:focus={true}
+							use:focus={newKey}
 						/>
 					</Field>
 				</div>
@@ -179,7 +215,8 @@
 		<h3 class="mt-10 font-semibold">Linked accounts</h3>
 		<p class="mt-1 text-muted">
 			Link GitHub or ORCID to show who is behind your solvers. You sign in there, which proves that
-			they are yours. Linked accounts are shown on the leaderboard.
+			they are yours. Linked accounts are shown on the leaderboard, and let you replace a lost API
+			key.
 		</p>
 		<ul class="mt-4 divide-y divide-line border-y border-line">
 			{#each providers as provider}
@@ -205,6 +242,12 @@
 				<li class="py-3 text-muted">Linking accounts is not available right now.</li>
 			{/each}
 		</ul>
+
+		<h3 class="mt-10 font-semibold">API key</h3>
+		<p class="mt-1 mb-4 text-muted">
+			Replace it if someone else may have seen it. The current one stops working right away.
+		</p>
+		<Button disabled={busy} onclick={replaceKey}>Replace API key</Button>
 	</section>
 {:else}
 	<div class="mt-10 grid gap-14 md:grid-cols-2 md:gap-16">
@@ -267,6 +310,19 @@
 				<div><Button type="submit" disabled={busy}>Open account</Button></div>
 			</form>
 			{@render errorAt('open')}
+			{#if providers.length > 0}
+				<h3 class="mt-10 font-semibold">Lost your key?</h3>
+				<p class="mt-1 text-muted">
+					If you linked an account, you can sign in there to get a new key.
+				</p>
+				<div class="mt-4 flex flex-wrap gap-3">
+					{#each providers as provider}
+						<Button disabled={busy} onclick={() => recover(provider)}>
+							Sign in with {provider.name}
+						</Button>
+					{/each}
+				</div>
+			{/if}
 		</section>
 	</div>
 {/if}

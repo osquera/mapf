@@ -15,9 +15,13 @@ async function mockBackend(page: Page) {
 		if (path === '/api/auth/register') {
 			const { username } = request.postDataJSON();
 			if (username === 'taken')
-				return route.fulfill({ status: 400, json: { error: 'Username already exists' } });
+				return route.fulfill({ status: 400, json: { error: 'This username is taken' } });
 			requests.push(request.postDataJSON());
-			return route.fulfill({ json: { user_id: 'id', api_key: newKey, message: '' } });
+			return route.fulfill({ json: { username, api_key: newKey } });
+		}
+		if (path === '/api/auth/recover' || path === '/api/account/key') {
+			requests.push([path, request.postDataJSON(), request.headers()['authorization']]);
+			return route.fulfill({ json: { username: 'ann', api_key: newKey } });
 		}
 		if (![`Bearer ${newKey}`, 'Bearer key'].includes(request.headers()['authorization']))
 			return route.fulfill({ status: 401, json: { error: 'Invalid API key' } });
@@ -88,21 +92,22 @@ test('creates an account and shows its key once', async ({ page, context }) => {
 });
 
 test('asks before leaving without the new key', async ({ page }) => {
+	const asked: string[] = [];
+	page.on('dialog', async (dialog) => {
+		asked.push(dialog.type());
+		await dialog.dismiss();
+	});
 	await mockBackend(page);
 	await create(page, 'ann');
 	const submit = page.getByRole('link', { name: 'Submit a solver' });
 
-	page.once('dialog', (dialog) => dialog.dismiss());
 	await submit.click();
 	await expect(page.getByLabel('API key')).toHaveValue(newKey);
+	expect(asked).toEqual(['confirm']);
 
 	// The browser asks if another site is opened
-	const asked = page.waitForEvent('dialog').then(async (dialog) => {
-		await dialog.dismiss();
-		return dialog.type();
-	});
 	await page.getByRole('button', { name: 'Link GitHub' }).click();
-	expect(await asked).toBe('beforeunload');
+	await expect.poll(() => asked).toEqual(['confirm', 'beforeunload']);
 
 	// Copying it by hand is fine too
 	await page.getByLabel('API key').focus();
@@ -125,7 +130,7 @@ test('says what to do if the key cannot be copied', async ({ page }) => {
 test('explains why an account could not be created', async ({ page }) => {
 	await mockBackend(page);
 	await create(page, 'taken');
-	await expect(page.getByRole('alert')).toHaveText('Username already exists');
+	await expect(page.getByRole('alert')).toHaveText('This username is taken');
 	await expect(page.getByLabel('Username')).toHaveValue('taken');
 	await expect(page.getByTestId('account')).toHaveCount(0);
 
@@ -169,6 +174,35 @@ test('links and unlinks an account', async ({ page }) => {
 
 	await account.getByRole('button', { name: 'Unlink' }).click();
 	await expect(account.getByRole('button', { name: 'Link GitHub' })).toBeEnabled();
+});
+
+test('replaces a lost key by signing in to a linked account', async ({ page }) => {
+	const requests = await mockBackend(page);
+	await mockGitHub(page, 'code=abc');
+	await page.goto('/account');
+	await page.getByRole('button', { name: 'Sign in with GitHub' }).click();
+
+	await expect(page.getByLabel('API key')).toHaveValue(newKey);
+	await expect(page.getByLabel('API key')).toBeFocused();
+	await expect(page.getByText('Your old key no longer works.')).toBeVisible();
+	await expect(page.getByTestId('account').getByRole('heading', { name: 'ann' })).toBeVisible();
+	const proof = { provider: 'github', code: 'abc', code_verifier: expect.any(String) };
+	expect(requests).toEqual([['/api/auth/recover', proof, undefined]]);
+});
+
+test('replaces a key if the user is sure', async ({ page }) => {
+	const requests = await mockBackend(page);
+	await open(page);
+	page.once('dialog', (dialog) => dialog.dismiss());
+	await page.getByRole('button', { name: 'Replace API key' }).click();
+	await expect(page.getByRole('button', { name: 'Replace API key' })).toBeEnabled();
+	expect(requests).toEqual([]);
+
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByRole('button', { name: 'Replace API key' }).click();
+	await expect(page.getByLabel('API key')).toHaveValue(newKey);
+	await expect(page.getByText('Your old key no longer works.')).toBeVisible();
+	expect(requests).toEqual([['/api/account/key', {}, 'Bearer key']]);
 });
 
 test('explains cancelled sign-ins and ignores ones from elsewhere', async ({ page }) => {

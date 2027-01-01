@@ -9,7 +9,7 @@ use crate::{
     auth::AuthenticatedUser,
     db::LinkedAccount,
     error::{AppError, Result},
-    oauth::ProviderInfo,
+    oauth::{Identity, Provider, ProviderInfo},
 };
 
 use super::AppState;
@@ -22,7 +22,7 @@ pub struct Account {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct LinkRequest {
+pub struct SignInRequest {
     /// From `GET /api/auth/providers`
     pub provider: String,
     /// What the provider sent the browser back with
@@ -51,13 +51,11 @@ pub async fn get(State(state): State<AppState>, auth: AuthenticatedUser) -> Resu
     }))
 }
 
-/// POST /api/account/links
-/// Link the account that the user has just signed in to
-pub async fn link(
-    State(state): State<AppState>,
-    auth: AuthenticatedUser,
-    Json(req): Json<LinkRequest>,
-) -> Result<Json<Account>> {
+/// Find out which account at a provider the user has just signed in to.
+pub async fn identify<'a>(
+    state: &'a AppState,
+    req: &SignInRequest,
+) -> Result<(&'a Provider, Identity)> {
     let provider = state
         .config
         .oauth_providers
@@ -74,6 +72,18 @@ pub async fn link(
                 provider.name()
             ))
         })?;
+    Ok((provider, identity))
+}
+
+/// POST /api/account/links
+/// Link the account that the user has just signed in to. It can then be used to replace
+/// a lost API key
+pub async fn link(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(req): Json<SignInRequest>,
+) -> Result<Json<Account>> {
+    let (provider, identity) = identify(&state, &req).await?;
     state
         .db
         .link_account(auth.user_id, provider.id(), &identity)

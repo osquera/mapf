@@ -22,6 +22,7 @@ mod executor;
 mod local_test;
 mod methods;
 mod oauth;
+mod rate_limit;
 mod runner;
 mod sandbox;
 mod scoring;
@@ -155,8 +156,10 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     let app = Router::new()
         .route("/health", get(health_check))
         .route("/api/auth/register", post(api::auth::register))
+        .route("/api/auth/recover", post(api::auth::recover))
         .route("/api/auth/providers", get(api::account::providers))
         .route("/api/account", get(api::account::get))
+        .route("/api/account/key", post(api::auth::replace_key))
         .route("/api/account/links", post(api::account::link))
         .route("/api/account/links/:provider", delete(api::account::unlink))
         .route("/api/verify", post(api::solver::verify).layer(upload_limit))
@@ -181,6 +184,8 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
     tracing::info!("Starting server on {}", addr);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
+    // With the address of the client, for the rate limit
+    let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
     axum::serve(listener, app).await?;
 
     Ok(())
