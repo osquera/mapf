@@ -3,7 +3,6 @@
 	import { backendClient, type SuiteEntry } from '$lib/api';
 	import MapViewer from '$lib/components/MapViewer.svelte';
 	import { demo, DEMO_COST } from '$lib/demo';
-	import { MAPF_BENCHMARKS } from '$lib/suites';
 
 	const METHOD = [
 		{
@@ -17,24 +16,6 @@
 		{
 			term: 'Checks',
 			text: 'Every solution is validated. Solvers also run on maps that are never published, to find those that have memorised the public ones.'
-		}
-	];
-
-	const PAPERS = [
-		{ ...MAPF_BENCHMARKS, about: 'Defines the problem as used here, and its benchmarks.' },
-		{
-			title: 'Conflict-Based Search for Optimal Multi-Agent Path Finding',
-			authors: 'Sharon et al.',
-			year: 2012,
-			url: 'https://doi.org/10.1609/aaai.v26i1.8140',
-			about: 'The basis of many solvers that find optimal solutions.'
-		},
-		{
-			title: 'LaCAM: Search-Based Algorithm for Quick Multi-Agent Pathfinding',
-			authors: 'Okumura',
-			year: 2023,
-			url: 'https://doi.org/10.1609/aaai.v37i10.26377',
-			about: 'Finds solutions for thousands of agents within seconds.'
 		}
 	];
 
@@ -119,15 +100,3 @@
 		</ol>
 	</section>
 {/if}
-
-<section class="mt-20">
-	<h2 class="border-b border-ink pb-2 text-xl font-semibold tracking-tight">Background</h2>
-	<ul class="mt-4 max-w-3xl space-y-3">
-		{#each PAPERS as { title, authors, year, url, about } (url)}
-			<li>
-				<a href={url} target="_blank" rel="noopener">{title}</a>
-				<span class="text-muted">({authors}, {year}). {about}</span>
-			</li>
-		{/each}
-	</ul>
-</section>

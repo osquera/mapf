@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{
     postgres::{PgArguments, PgPoolOptions},
     query::QueryAs,
+    types::Json,
     PgConnection, PgExecutor, PgPool, Postgres,
 };
 use uuid::Uuid;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 use crate::auth::SESSION_DAYS;
 use crate::{
     oauth::Identity,
+    papers::Paper,
     scoring::LevelScore,
     secret::{self, Limits, Sample},
     suites::{self, Suite},
@@ -74,10 +76,25 @@ pub struct NewSubmission<'a> {
     pub user_id: Uuid,
     pub solver_name: &'a str,
     pub method: Option<&'a str>,
+    pub paper: Option<Paper>,
     pub version: i32,
     pub suite: &'a str,
     pub wasm_hash: &'a str,
     pub wasm: &'a [u8],
+}
+
+/// How much each user may submit
+pub struct SubmissionLimits {
+    /// At most this many that haven't finished yet
+    pub waiting: i64,
+    pub per_day: i64,
+}
+
+pub enum QueuedSubmission {
+    Queued(Uuid),
+    TooManyWaiting,
+    /// The daily limit was reached, and ends in this many minutes
+    TooManyToday(i64),
 }
 
 /// A claimed job. `attempts` identifies the claim, so a worker that lost its job
@@ -177,7 +194,7 @@ const ENTRIES: &str = "scores AS (
         GROUP BY submission_id
     ), entries AS (
         SELECT s.id AS submission_id, s.user_id, u.username, u.github, u.orcid, s.solver_name,
-            s.method, s.submitted_at,
+            s.method, s.paper, s.submitted_at,
             COALESCE(solved, 0) AS solved,
             COALESCE(optimal, 0) AS optimal,
             COALESCE(score, 0) AS score,
@@ -533,16 +550,51 @@ impl Database {
             .await
     }
 
-    /// Record a submission and queue one job per ladder of its suite.
+    /// Record a submission and queue one job per ladder of its suite, unless the user
+    /// has reached a limit.
     pub async fn queue_submission(
         &self,
         submission: NewSubmission<'_>,
         jobs: &[String],
-    ) -> Result<Uuid, sqlx::Error> {
+        limits: SubmissionLimits,
+    ) -> Result<QueuedSubmission, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        // One at a time for each user, or simultaneous uploads could pass the limits
+        sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+            .bind(submission.user_id)
+            .execute(&mut *tx)
+            .await?;
+        let waiting: i64 = sqlx::query_scalar(
+            // Those from before the job queue have no solver and never complete
+            "SELECT COUNT(*) FROM solver_submissions
+             WHERE user_id = $1 AND completed_at IS NULL AND wasm IS NOT NULL
+               AND rerun_of IS NULL",
+        )
+        .bind(submission.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if waiting >= limits.waiting {
+            return Ok(QueuedSubmission::TooManyWaiting);
+        }
+        // The next one is possible when the oldest of the last `per_day` is a day old
+        let minutes: Option<i64> = sqlx::query_scalar(
+            "SELECT CEIL(EXTRACT(EPOCH FROM submitted_at + INTERVAL '24 hours' - NOW()) / 60)::bigint
+             FROM solver_submissions
+             WHERE user_id = $1 AND rerun_of IS NULL
+               AND submitted_at > NOW() - INTERVAL '24 hours'
+             ORDER BY submitted_at DESC OFFSET $2 - 1 LIMIT 1",
+        )
+        .bind(submission.user_id)
+        .bind(limits.per_day)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(minutes) = minutes {
+            return Ok(QueuedSubmission::TooManyToday(minutes));
+        }
+
         let submission_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version, method)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+            "INSERT INTO solver_submissions (user_id, solver_name, suite, wasm_hash, wasm, version, method, paper)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(submission.user_id)
         .bind(submission.solver_name)
@@ -551,6 +603,7 @@ impl Database {
         .bind(submission.wasm)
         .bind(submission.version)
         .bind(submission.method)
+        .bind(submission.paper.map(Json))
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO jobs (submission_id, request) SELECT $1, UNNEST($2::text[])")
@@ -559,7 +612,7 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(submission_id)
+        Ok(QueuedSubmission::Queued(submission_id))
     }
 
     pub async fn get_submission(&self, id: Uuid) -> Result<Option<Submission>, sqlx::Error> {
@@ -609,18 +662,6 @@ impl Database {
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM jobs WHERE status <> 'done' AND submission_id IS NULL",
         )
-        .fetch_one(&self.pool)
-        .await
-    }
-
-    pub async fn count_pending_submissions(&self, user_id: Uuid) -> Result<i64, sqlx::Error> {
-        sqlx::query_scalar(
-            // Those from before the job queue have no solver and never complete
-            "SELECT COUNT(*) FROM solver_submissions
-             WHERE user_id = $1 AND completed_at IS NULL AND wasm IS NOT NULL
-               AND rerun_of IS NULL",
-        )
-        .bind(user_id)
         .fetch_one(&self.pool)
         .await
     }
@@ -911,9 +952,9 @@ impl Database {
                 "WITH rerun AS (
                     INSERT INTO solver_submissions
                         (user_id, solver_name, suite, wasm_hash, wasm, submitted_at,
-                         method, version, rerun_of)
+                         method, paper, version, rerun_of)
                     SELECT user_id, solver_name, suite, wasm_hash, wasm, submitted_at,
-                        method, $2, id
+                        method, paper, $2, id
                     FROM solver_submissions WHERE id = $1
                     RETURNING id
                  )
@@ -974,7 +1015,7 @@ impl Database {
         sqlx::query_as::<_, LevelEntry>(&format!(
             "WITH entries AS (
                 SELECT DISTINCT ON (s.user_id, s.solver_name)
-                    r.submission_id, u.username, u.github, u.orcid, s.solver_name, s.method,
+                    r.submission_id, u.username, u.github, u.orcid, s.solver_name, s.method, s.paper,
                     s.submitted_at,
                     r.score, r.optimal, r.cost, r.makespan, r.instruction_count,
                     EXISTS (
@@ -1012,6 +1053,8 @@ pub struct SuiteEntry {
     pub orcid: Option<String>,
     pub solver_name: String,
     pub method: Option<String>,
+    /// Linked by the author instead of choosing a method
+    pub paper: Option<Json<Paper>>,
     pub solved: i64,
     /// Levels solved with a cost known to be the lowest possible
     pub optimal: i64,
@@ -1029,6 +1072,8 @@ pub struct LevelEntry {
     pub orcid: Option<String>,
     pub solver_name: String,
     pub method: Option<String>,
+    /// Linked by the author instead of choosing a method
+    pub paper: Option<Json<Paper>>,
     pub score: f64,
     pub optimal: Option<bool>,
     pub cost: i64,

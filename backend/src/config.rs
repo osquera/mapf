@@ -12,6 +12,8 @@ pub struct Config {
     pub server_port: u16,
     pub cors_allowed_origins: Vec<String>,
     pub max_wasm_size_mb: usize,
+    /// How many solvers each user can submit in 24 hours
+    pub submissions_per_day: i64,
     pub solver_timeout_secs: u64,
     pub solver_instruction_limit: u64,
     pub solver_memory_mb: usize,
@@ -79,6 +81,9 @@ impl Config {
                 .collect(),
             max_wasm_size_mb: env::var("MAX_WASM_SIZE_MB")
                 .unwrap_or_else(|_| "10".to_string())
+                .parse()?,
+            submissions_per_day: env::var("SUBMISSIONS_PER_DAY")
+                .unwrap_or_else(|_| "5".to_string())
                 .parse()?,
             solver_timeout_secs: solver_timeout_secs()?,
             solver_instruction_limit: env::var("SOLVER_INSTRUCTION_LIMIT")

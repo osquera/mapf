@@ -98,6 +98,10 @@
 			</li>
 			<li>The file can be at most 10 MB.</li>
 			<li>
+				You can submit 5 solvers in 24 hours, and have 3 waiting at a time. Runs in the
+				<a href="/playground">Playground</a> don't count.
+			</li>
+			<li>
 				There are no files, network, arguments or environment variables. Anything printed is thrown
 				away.
 			</li>
@@ -160,7 +164,8 @@ cargo build --release --target wasm32-wasip2</pre>
     -F 'request=&#123;"solver_name": "My solver", "suite": "all"&#125;' \
     -F wasm=@my_solver.wasm</pre>
 		<p>
-			The answer contains a <code>submission_id</code>. Its progress and results are at
+			To link a paper, add <code>"paper"</code> with its DOI or arXiv link to the request. The
+			answer contains a <code>submission_id</code>. Its progress and results are at
 			<code>/api/submissions/&lt;submission_id&gt;</code>.
 		</p>
 	</article>

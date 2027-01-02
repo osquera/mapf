@@ -437,6 +437,113 @@ async fn ranks_submitted_solvers() {
     arena.delete().await;
 }
 
+/// Stands in for doi.org, where one paper exists. Returns its address.
+async fn fake_doi_site() -> String {
+    use axum::{http::HeaderMap, routing::get, Json};
+
+    async fn paper(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+        if headers["accept"] != "application/vnd.citationstyles.csl+json" {
+            return Err(StatusCode::NOT_ACCEPTABLE);
+        }
+        Ok(Json(json!({
+            "title": "A New Solver",
+            "author": [{ "given": "Ann", "family": "Li" }],
+            "issued": { "date-parts": [[2026, 5]] },
+        })))
+    }
+    let app = axum::Router::new().route("/10.48550/arXiv.2601.00001", get(paper));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn links_papers() {
+    let arena = Arena::start(1, &[("DOI_URL", &fake_doi_site().await)]).await;
+    let ann = arena.register("ann").await;
+    let link = "https://arxiv.org/abs/2601.00001v2";
+    let submit = |request: Value| arena.upload("/api/submit", &ann, solver("plan"), request);
+
+    for (paper, method) in [
+        ("https://example.com", None),
+        ("10.9999/missing", None),
+        (link, Some("cbs")),
+    ] {
+        let request =
+            json!({ "solver_name": "x", "suite": "empty", "paper": paper, "method": method });
+        assert_eq!(submit(request).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let request = json!({ "solver_name": "x", "suite": "empty", "paper": link });
+    assert_eq!(submit(request).await.status(), StatusCode::ACCEPTED);
+    arena.all_finished().await;
+
+    let paper = json!({
+        "title": "A New Solver", "authors": "Li", "year": 2026,
+        "url": "https://doi.org/10.48550/arXiv.2601.00001",
+    });
+    let level = "/api/leaderboard/level?map_name=empty-8-8.map&num_agents=10\
+                 &scenario_id=scen-even/empty-8-8-even-1.scen";
+    for path in ["/api/leaderboard?suite=empty", level] {
+        let entry = &arena.get(path).await["entries"][0];
+        assert_eq!((&entry["paper"], &entry["method"]), (&paper, &Value::Null));
+    }
+
+    // Only for people who submit
+    let url = format!("{}/api/papers?reference={link}", arena.url);
+    let response = arena.client.get(&url).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = arena
+        .client
+        .get(&url)
+        .bearer_auth(&ann)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.json::<Value>().await.unwrap(), paper);
+    arena.delete().await;
+}
+
+#[tokio::test]
+async fn limits_submissions() {
+    let arena = Arena::start(0, &[("SUBMISSIONS_PER_DAY", "2")]).await;
+    let (ann, bob) = (arena.register("ann").await, arena.register("bob").await);
+    let submit = |key: &str| {
+        let (arena, key) = (&arena, key.to_string());
+        async move {
+            let request = json!({ "solver_name": "x", "suite": "empty" });
+            let response = arena.upload("/api/submit", &key, solver("plan"), request);
+            let response = response.await;
+            (response.status(), response.text().await.unwrap())
+        }
+    };
+
+    // Also if they arrive at the same time
+    let (a, b, c, d) = tokio::join!(submit(&ann), submit(&ann), submit(&ann), submit(&ann));
+    let (accepted, rejected): (Vec<_>, Vec<_>) = [a, b, c, d]
+        .into_iter()
+        .partition(|(status, _)| *status == StatusCode::ACCEPTED);
+    assert_eq!(accepted.len(), 2);
+    for (status, error) in rejected {
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(error.contains("possible in 24 h 0 min"), "{error}");
+    }
+    assert_eq!(submit(&bob).await.0, StatusCode::ACCEPTED);
+
+    // The first one is now more than a day old
+    sqlx::query(
+        "UPDATE solver_submissions SET submitted_at = submitted_at - INTERVAL '25 hours'
+         WHERE id = (SELECT s.id FROM solver_submissions s JOIN users u ON u.id = s.user_id
+                     WHERE u.username = 'ann' ORDER BY s.submitted_at LIMIT 1)",
+    )
+    .execute(&arena.db)
+    .await
+    .unwrap();
+    assert_eq!(submit(&ann).await.0, StatusCode::ACCEPTED);
+    assert_eq!(submit(&ann).await.0, StatusCode::TOO_MANY_REQUESTS);
+    arena.delete().await;
+}
+
 #[tokio::test]
 async fn survives_bad_solvers() {
     // Low enough to be reached before the time limit, even on a busy computer

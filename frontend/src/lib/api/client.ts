@@ -45,6 +45,8 @@ export interface SubmitRequest {
 	suite: string;
 	/** Id of a method from `getMethods` */
 	method?: string;
+	/** Or the DOI or arXiv link of a paper */
+	paper?: string;
 	wasmBytes: Uint8Array;
 }
 
@@ -99,7 +101,7 @@ export interface Account {
 export interface Paper {
 	title: string;
 	authors: string;
-	year: number;
+	year: number | null;
 	url: string;
 }
 
@@ -164,6 +166,8 @@ export interface SuiteEntry {
 	orcid: string | null;
 	solver_name: string;
 	method: string | null;
+	/** Linked by the author instead of choosing a method */
+	paper: Paper | null;
 	solved: number;
 	/** Levels solved with a cost known to be the lowest possible */
 	optimal: number;
@@ -207,6 +211,8 @@ export interface LevelEntry {
 	orcid: string | null;
 	solver_name: string;
 	method: string | null;
+	/** Linked by the author instead of choosing a method */
+	paper: Paper | null;
 	score: number;
 	optimal: boolean | null;
 	cost: number;
@@ -300,6 +306,11 @@ export class BackendClient {
 	/** Get the kinds of solvers to choose from when submitting */
 	async getMethods(): Promise<Method[]> {
 		return this.get('/api/methods');
+	}
+
+	/** Look up a paper by its DOI or arXiv link. Needs to be signed in */
+	async findPaper(reference: string): Promise<Paper> {
+		return this.request(`/api/papers?${new URLSearchParams({ reference })}`, withSession);
 	}
 
 	/** Get the progress and per-level results of a submission */

@@ -4,7 +4,7 @@ use axum::{
     body::Bytes,
     extract::{
         multipart::{Multipart, MultipartError},
-        State,
+        Query, State,
     },
     http::StatusCode,
     Json,
@@ -17,9 +17,10 @@ use crate::{
     auth::Submitter,
     benchmark::{self, Problem},
     bounds::{self, Bound},
-    db::NewSubmission,
+    db::{NewSubmission, QueuedSubmission, SubmissionLimits},
     error::{AppError, Result},
     methods,
+    papers::{self, Paper},
     scoring::LevelScore,
     suites,
     validation::{self, Coordinate, GridMap},
@@ -79,6 +80,8 @@ pub struct SubmitRequest {
     pub suite: String,
     /// What it is based on, see `GET /api/methods`
     pub method: Option<String>,
+    /// Or the DOI or arXiv link of a paper
+    pub paper: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -234,34 +237,59 @@ pub async fn submit(
     if let Some(method) = req.method.as_deref().filter(|id| !methods::exists(id)) {
         return Err(AppError::BadRequest(format!("Unknown method: {method}")));
     }
+    if req.method.is_some() && req.paper.is_some() {
+        return Err(AppError::BadRequest(
+            "Choose either a method or a paper".to_string(),
+        ));
+    }
     let version = state.db.versions().await?.open;
     let suite = suites::find(version, &req.suite)
         .ok_or_else(|| AppError::NotFound(format!("Unknown suite: {}", req.suite)))?;
 
-    if state.db.count_pending_submissions(auth.user_id).await? >= MAX_PENDING_SUBMISSIONS_PER_USER {
-        return Err(AppError::TooManyRequests(format!(
-            "You already have {} submissions waiting",
-            MAX_PENDING_SUBMISSIONS_PER_USER
-        )));
-    }
+    let paper = match &req.paper {
+        Some(reference) => Some(papers::find(reference).await?),
+        None => None,
+    };
 
     let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
     let jobs = suite.jobs().map_err(anyhow::Error::from)?;
-    let submission_id = state
+    let limits = SubmissionLimits {
+        waiting: MAX_PENDING_SUBMISSIONS_PER_USER,
+        per_day: state.config.submissions_per_day,
+    };
+    let queued = state
         .db
         .queue_submission(
             NewSubmission {
                 user_id: auth.user_id,
                 solver_name: &req.solver_name,
                 method: req.method.as_deref(),
+                paper,
                 version,
                 suite: suite.name,
                 wasm_hash: &wasm_hash,
                 wasm: &wasm_bytes,
             },
             &jobs,
+            limits,
         )
         .await?;
+    let submission_id = match queued {
+        QueuedSubmission::Queued(id) => id,
+        QueuedSubmission::TooManyWaiting => {
+            return Err(AppError::TooManyRequests(format!(
+                "You already have {MAX_PENDING_SUBMISSIONS_PER_USER} submissions waiting"
+            )))
+        }
+        QueuedSubmission::TooManyToday(minutes) => {
+            return Err(AppError::TooManyRequests(format!(
+                "You can submit {} solvers in 24 hours. Your next one is possible in {} h {} min",
+                state.config.submissions_per_day,
+                minutes / 60,
+                minutes % 60
+            )))
+        }
+    };
 
     Ok((
         StatusCode::ACCEPTED,
@@ -270,6 +298,18 @@ pub async fn submit(
             levels: suite.level_count(),
         }),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PaperQuery {
+    /// DOI or arXiv link
+    pub reference: String,
+}
+
+/// GET /api/papers
+/// Look up a paper before linking it to a solver (requires authentication)
+pub async fn find_paper(_: Submitter, Query(query): Query<PaperQuery>) -> Result<Json<Paper>> {
+    Ok(Json(papers::find(&query.reference).await?))
 }
 
 fn to_json(request: &impl Serialize) -> Result<String> {

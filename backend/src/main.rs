@@ -23,6 +23,7 @@ mod local_test;
 mod mail;
 mod methods;
 mod oauth;
+mod papers;
 mod rate_limit;
 mod runner;
 mod sandbox;
@@ -178,6 +179,7 @@ async fn serve(config: Config, db: Database) -> anyhow::Result<()> {
         .route("/api/versions", get(api::leaderboard::versions))
         .route("/api/suites", get(api::leaderboard::suites))
         .route("/api/methods", get(api::leaderboard::methods))
+        .route("/api/papers", get(api::solver::find_paper))
         .route("/api/leaderboard", get(api::leaderboard::suite))
         .route("/api/leaderboard/level", get(api::leaderboard::level))
         .layer(TraceLayer::new_for_http())

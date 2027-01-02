@@ -4,21 +4,29 @@
 		backendClient,
 		type Account,
 		type Method,
+		type Paper,
 		type SubmissionStatus,
 		type Suite
 	} from '$lib/api';
 	import Button from '$lib/components/Button.svelte';
 	import Field from '$lib/components/Field.svelte';
 	import Notice from '$lib/components/Notice.svelte';
+	import { cite } from '$lib/papers';
 	import { levelCount, suiteLabel } from '$lib/suites';
 
 	const POLL_MS = 2000;
+	/** Choice in the list of methods, next to their ids */
+	const OWN_PAPER = 'own-paper';
 
 	let suites: Suite[] = $state([]);
 	let suiteName = $state('all');
 	let methods: Method[] = $state([]);
 	let methodId = $state('');
 	const method = $derived(methods.find((m) => m.id === methodId));
+	let paperLink = $state('');
+	/** What was found for `paperLink` */
+	let paper = $state<Paper | null>(null);
+	let paperError = $state('');
 	let file: File | null = $state(null);
 	let solverName = $state('');
 	let account = $state<Account | null>(null);
@@ -57,6 +65,21 @@
 		error = null;
 	}
 
+	/** Show which paper will be linked. The server looks it up again when submitting */
+	async function findPaper() {
+		paper = null;
+		paperError = '';
+		const wanted = paperLink.trim();
+		if (!wanted || !account) return;
+		const isCurrent = () => wanted === paperLink.trim();
+		try {
+			const found = await backendClient.findPaper(wanted);
+			if (isCurrent()) paper = found;
+		} catch (e) {
+			if (isCurrent()) paperError = e instanceof Error ? e.message : String(e);
+		}
+	}
+
 	/** Run an action, showing its error if it fails */
 	async function attempt(action: () => Promise<void>) {
 		busy = true;
@@ -78,7 +101,9 @@
 			const { submission_id } = await backendClient.submit({
 				solver_name: solverName,
 				suite: suiteName,
-				method: methodId || undefined,
+				...(methodId === OWN_PAPER
+					? { paper: paperLink.trim() }
+					: { method: methodId || undefined }),
 				wasmBytes
 			});
 			clearTimeout(pollTimer);
@@ -151,9 +176,10 @@
 				<input class="control" type="text" bind:value={solverName} maxlength="255" required />
 			</Field>
 			<div>
-				<Field label="Method (optional, shown on the leaderboard)">
-					<select class="control" bind:value={methodId} disabled={methods.length === 0}>
-						<option value="">Other or not specified</option>
+				<Field label="Method or paper (optional, shown on the leaderboard)">
+					<select class="control" bind:value={methodId}>
+						<option value="">Not specified</option>
+						<option value={OWN_PAPER}>Your own or another paper…</option>
 						{#each methods as m}
 							<option value={m.id}>{m.name}</option>
 						{/each}
@@ -165,6 +191,31 @@
 						<a href={method.paper.url} target="_blank" rel="noopener">{method.paper.title}</a>,
 						{method.paper.authors}, {method.paper.year}.
 					</p>
+				{:else if methodId === OWN_PAPER}
+					<div class="mt-4">
+						<Field label="DOI or arXiv link">
+							<input
+								class="control"
+								type="text"
+								bind:value={paperLink}
+								onchange={findPaper}
+								maxlength="300"
+								placeholder="https://arxiv.org/abs/…"
+								aria-describedby="paper-hint"
+								required
+							/>
+						</Field>
+						<p id="paper-hint" class="mt-1.5 text-sm text-muted" aria-live="polite">
+							{#if paper}
+								Links to <a href={paper.url} target="_blank" rel="noopener">{paper.title}</a>,
+								{cite(paper)}.
+							{:else if paperError}
+								{paperError}.
+							{:else}
+								The paper that describes your solver. We look up the title and authors.
+							{/if}
+						</p>
+					</div>
 				{/if}
 			</div>
 			<div>
