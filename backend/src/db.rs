@@ -262,13 +262,14 @@ async fn delete_unneeded_solvers(tx: &mut PgConnection) -> Result<(), sqlx::Erro
     Ok(())
 }
 
-/// Delete all solutions but the best one of each level.
+/// Delete all solutions of a level but the best one of each solver.
 async fn delete_unneeded_solutions(tx: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query(
-        // Flagged ones may still be approved, but don't replace others
+        // Flagged ones may still be approved, but don't replace others. The order is the
+        // one of the leaderboard
         "WITH ranked AS (
             SELECT submission_id, scenario_id, num_agents, ROW_NUMBER() OVER (
-                PARTITION BY s.version, scenario_id, num_agents,
+                PARTITION BY s.user_id, s.solver_name, s.version, scenario_id, num_agents,
                     COALESCE(s.review = 'flagged', false)
                 ORDER BY r.score DESC, r.cost, r.instruction_count, s.submitted_at
             ) AS rank
@@ -791,23 +792,14 @@ impl Database {
                 continue;
             };
             sqlx::query(
-                // Unless there is a better one. The rest is deleted on completion
+                // Those the solver doesn't need are deleted on completion
                 "INSERT INTO level_solutions (submission_id, scenario_id, num_agents, moves)
-                 SELECT id, $2, $3, $4 FROM solver_submissions new
-                 WHERE id = $1 AND NOT EXISTS (
-                    SELECT 1 FROM level_solutions
-                    JOIN verification_results r USING (submission_id, scenario_id, num_agents)
-                    JOIN solver_submissions s ON s.id = submission_id
-                    WHERE scenario_id = $2 AND num_agents = $3 AND s.version = new.version
-                      AND s.completed_at IS NOT NULL AND s.review IS DISTINCT FROM 'flagged'
-                      AND r.score > $5
-                 )",
+                 VALUES ($1, $2, $3, $4)",
             )
             .bind(job.submission_id)
             .bind(&level.scenario_id)
             .bind(level.num_agents)
             .bind(moves)
-            .bind(level.score.score)
             .execute(&mut *tx)
             .await?;
         }
@@ -1000,7 +992,8 @@ impl Database {
             .await
     }
 
-    /// Rank solvers on one level, each with its best run.
+    /// Rank solvers on one level, each with its best run. Of equal runs, it is one that
+    /// can be replayed.
     pub async fn get_level_leaderboard(
         &self,
         version: i32,
@@ -1033,7 +1026,7 @@ impl Database {
                   AND s.review IS DISTINCT FROM 'flagged'
                   AND r.map_name = $1 AND r.scenario_id = $2 AND r.num_agents = $3
                   AND s.version = $4
-                ORDER BY s.user_id, s.solver_name, {order}, s.submitted_at
+                ORDER BY s.user_id, s.solver_name, {order}, has_solution DESC, s.submitted_at
             )
             SELECT * FROM entries ORDER BY {order}, submitted_at LIMIT $5"
         ))

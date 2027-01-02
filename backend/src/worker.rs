@@ -34,8 +34,12 @@ const MAX_AGENT_STEPS: usize = 100_000_000;
 /// Larger solutions are scored but not sent back to the client.
 const MAX_RETURNED_STEPS: usize = 500_000;
 
-/// The same for the best solutions, which are stored as one character per step.
+/// The same for ranked solvers, whose solutions are stored as one character per step.
 const MAX_STORED_STEPS: usize = 2_000_000;
+
+/// Solutions that cost more than this many times the best known bound are not stored
+/// either, so that nobody fills the disk. Even simple solvers need about twice as much.
+const MAX_STORED_COST: i64 = 3;
 
 pub async fn run(config: Config, db: Database) -> anyhow::Result<()> {
     runner::wait_until_ready(&config).await;
@@ -275,8 +279,12 @@ pub async fn climb(
             reachable: false,
         });
         let best = bounds::find(&ladder.scenario_id, num_agents).or(simple);
+        let too_long = best.is_some_and(|best| {
+            (response.stats.cost).is_some_and(|cost| cost > MAX_STORED_COST * best.cost)
+        });
         let moves = (response.solution.as_ref())
-            .filter(|solution| response.valid && solution.step_count() <= MAX_STORED_STEPS)
+            .filter(|_| response.valid && !too_long)
+            .filter(|solution| solution.step_count() <= MAX_STORED_STEPS)
             .map(|solution| validation::moves(&solution.paths));
         if response.valid && response.stats.cost < best.map(|best| best.cost) {
             tracing::error!(
