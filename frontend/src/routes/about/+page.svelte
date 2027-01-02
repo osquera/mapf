@@ -82,6 +82,13 @@
 		</li>
 	</ul>
 
+	{@render heading('Server')}
+	<p>
+		A rented virtual server with 4 cores of an AMD EPYC processor and 8 GB of memory, running
+		Ubuntu. Each solver gets one core and 512 MB. The score counts instructions, so it doesn't
+		depend on this hardware. Only the limit of 30 seconds per level does.
+	</p>
+
 	{@render heading('Cite', 'cite')}
 	<p>
 		There is no paper, so please cite the website. Scores from different versions of the levels
