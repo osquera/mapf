@@ -576,12 +576,15 @@ impl Database {
         if waiting >= limits.waiting {
             return Ok(QueuedSubmission::TooManyWaiting);
         }
-        // The next one is possible when the oldest of the last `per_day` is a day old
+        // The next one is possible when the oldest of the last `per_day` is a day old.
+        // NOW() would be when we started to wait for the others, before they submitted.
         let minutes: Option<i64> = sqlx::query_scalar(
-            "SELECT CEIL(EXTRACT(EPOCH FROM submitted_at + INTERVAL '24 hours' - NOW()) / 60)::bigint
+            "SELECT CEIL(EXTRACT(
+                EPOCH FROM submitted_at + INTERVAL '24 hours' - CLOCK_TIMESTAMP()
+             ) / 60)::bigint
              FROM solver_submissions
              WHERE user_id = $1 AND rerun_of IS NULL
-               AND submitted_at > NOW() - INTERVAL '24 hours'
+               AND submitted_at > CLOCK_TIMESTAMP() - INTERVAL '24 hours'
              ORDER BY submitted_at DESC OFFSET $2 - 1 LIMIT 1",
         )
         .bind(submission.user_id)
