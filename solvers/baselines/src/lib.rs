@@ -1,6 +1,7 @@
 //! Simple versions of well-known MAPF algorithms. Each has a `solve` function, which
 //! `examples/` turns into a WebAssembly component.
 
+pub mod astar;
 pub mod cbs;
 mod collisions;
 pub mod ecbs;
