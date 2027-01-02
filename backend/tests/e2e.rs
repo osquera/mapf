@@ -551,7 +551,7 @@ async fn survives_bad_solvers() {
     let arena = Arena::start(2, &[limit]).await;
     for (wasm, expected) in [
         (solver("spin"), "instruction limit"),
-        (solver("hog"), "wasm trap"),
+        (solver("hog"), "ran out of memory (limit: 512 MB)"),
         (solver("panic"), "wasm trap"),
         (b"not a solver".to_vec(), "Failed to load WASM component"),
     ] {
