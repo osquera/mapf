@@ -52,7 +52,9 @@
 
 	<footer class="border-t border-line text-sm text-muted">
 		<p class="mx-auto max-w-6xl px-5 py-6 sm:px-8">
-			mapf.dev &copy; 2026 &middot;
+			mapf.dev &copy; {new Date().getFullYear()} &middot;
+			<a class="text-muted" href="/about">About</a> &middot;
+			<a class="text-muted" href="/about#privacy">Privacy</a> &middot;
 			<a class="text-muted" href="https://github.com/osquera/mapf">Source code</a> (AGPL-3.0)
 		</p>
 	</footer>
