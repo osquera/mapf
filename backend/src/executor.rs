@@ -148,6 +148,12 @@ impl WasmExecutor {
                 Some(Trap::OutOfFuel) => {
                     (None, Some("Solver exceeded instruction limit".to_string()))
                 }
+                // Solvers usually crash when they don't get the memory they ask for
+                Some(_) if store.data().limits.out_of_memory => {
+                    let limit = self.memory_limit / (1024 * 1024);
+                    let error = format!("Solver ran out of memory (limit: {limit} MB)");
+                    (None, Some(error))
+                }
                 Some(trap) => (None, Some(format!("Execution error: {}", trap))),
                 // Not a trap: the component doesn't implement the contract
                 None => return Err(e),
@@ -231,11 +237,59 @@ fn fixed_random() -> Deterministic {
     Deterministic::new(bytes.collect())
 }
 
+/// Enforces the limits, and remembers whether the solver asked for too much memory.
+struct Limits {
+    store: StoreLimits,
+    out_of_memory: bool,
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        let allowed = self.store.memory_growing(current, desired, maximum)?;
+        self.out_of_memory |= !allowed;
+        Ok(allowed)
+    }
+
+    fn memory_grow_failed(&mut self, error: Error) -> Result<()> {
+        self.store.memory_grow_failed(error)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        self.store.table_growing(current, desired, maximum)
+    }
+
+    fn table_grow_failed(&mut self, error: Error) -> Result<()> {
+        self.store.table_grow_failed(error)
+    }
+
+    fn instances(&self) -> usize {
+        self.store.instances()
+    }
+
+    fn tables(&self) -> usize {
+        self.store.tables()
+    }
+
+    fn memories(&self) -> usize {
+        self.store.memories()
+    }
+}
+
 /// WASI state for the component
 struct ServerWasiState {
     ctx: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: Limits,
     fuel_limit: u64,
 }
 
@@ -251,13 +305,16 @@ impl ServerWasiState {
             fuel_limit,
             table: ResourceTable::new(),
             // The size limits are per memory and table, so cap their number too
-            limits: StoreLimitsBuilder::new()
-                .memory_size(memory_limit)
-                .memories(2)
-                .table_elements(100_000)
-                .tables(16)
-                .instances(32)
-                .build(),
+            limits: Limits {
+                store: StoreLimitsBuilder::new()
+                    .memory_size(memory_limit)
+                    .memories(2)
+                    .table_elements(100_000)
+                    .tables(16)
+                    .instances(32)
+                    .build(),
+                out_of_memory: false,
+            },
         }
     }
 }
@@ -402,6 +459,19 @@ mod tests {
         let executor = WasmExecutor::new(30, 1_000_000_000, 1).unwrap();
         let error = run(&executor, &[coord(1, 2)]).await.unwrap_err();
         assert!(format!("{error:#}").contains("memory"), "{error:#}");
+    }
+
+    #[tokio::test]
+    async fn reports_running_out_of_memory() {
+        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
+        let result = run_mode(&executor, "hog").await;
+        assert_eq!(
+            result.error.as_deref(),
+            Some("Solver ran out of memory (limit: 64 MB)")
+        );
+        // Other crashes are not about memory
+        let error = run_mode(&executor, "panic").await.error.unwrap();
+        assert!(error.contains("wasm trap"), "{error}");
     }
 
     #[tokio::test]
