@@ -253,9 +253,15 @@ pub async fn submit(
 
     let wasm_hash = format!("{:x}", Sha256::digest(&wasm_bytes));
     let jobs = suite.jobs().map_err(anyhow::Error::from)?;
+    let username = state.db.get_user(auth.user_id).await?.username;
+    let unlimited = state.config.unlimited_users.contains(&username);
     let limits = SubmissionLimits {
         waiting: MAX_PENDING_SUBMISSIONS_PER_USER,
-        per_day: state.config.submissions_per_day,
+        per_day: if unlimited {
+            i64::MAX
+        } else {
+            state.config.submissions_per_day
+        },
     };
     let queued = state
         .db

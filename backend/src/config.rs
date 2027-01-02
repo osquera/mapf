@@ -14,6 +14,8 @@ pub struct Config {
     pub max_wasm_size_mb: usize,
     /// How many solvers each user can submit in 24 hours
     pub submissions_per_day: i64,
+    /// Names of users without that limit, such as those who run the site
+    pub unlimited_users: Vec<String>,
     pub solver_timeout_secs: u64,
     pub solver_instruction_limit: u64,
     pub solver_memory_mb: usize,
@@ -85,6 +87,12 @@ impl Config {
             submissions_per_day: env::var("SUBMISSIONS_PER_DAY")
                 .unwrap_or_else(|_| "5".to_string())
                 .parse()?,
+            unlimited_users: env::var("UNLIMITED_USERS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty())
+                .collect(),
             solver_timeout_secs: solver_timeout_secs()?,
             solver_instruction_limit: env::var("SOLVER_INSTRUCTION_LIMIT")
                 .unwrap_or_else(|_| "30000000000".to_string())

@@ -506,7 +506,11 @@ async fn links_papers() {
 
 #[tokio::test]
 async fn limits_submissions() {
-    let arena = Arena::start(0, &[("SUBMISSIONS_PER_DAY", "2")]).await;
+    let settings = [
+        ("SUBMISSIONS_PER_DAY", "2"),
+        ("UNLIMITED_USERS", "eve, cat"),
+    ];
+    let arena = Arena::start(0, &settings).await;
     let (ann, bob) = (arena.register("ann").await, arena.register("bob").await);
     let submit = |key: &str| {
         let (arena, key) = (&arena, key.to_string());
@@ -541,6 +545,15 @@ async fn limits_submissions() {
     .unwrap();
     assert_eq!(submit(&ann).await.0, StatusCode::ACCEPTED);
     assert_eq!(submit(&ann).await.0, StatusCode::TOO_MANY_REQUESTS);
+
+    // Some have no daily limit, but can't fill up the queue either
+    let cat = arena.register("cat").await;
+    for _ in 0..3 {
+        assert_eq!(submit(&cat).await.0, StatusCode::ACCEPTED);
+    }
+    let (status, error) = submit(&cat).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(error.contains("3 submissions waiting"), "{error}");
     arena.delete().await;
 }
 
