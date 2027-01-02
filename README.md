@@ -79,6 +79,7 @@ Both need `rustfmt` and Clippy: `rustup component add rustfmt clippy`, or on Fed
 ├── solvers/
 │   ├── wit/mapf-solver.wit      # WASM Component Model contract
 │   ├── mapf-core/               # Shared Rust types
+│   ├── baselines/               # Simple versions of well-known algorithms
 │   └── mapf-lacam/              # Built-in solver, runs in the browser
 ├── starters/                    # Solvers to build on, in Rust and C++
 ├── maps/

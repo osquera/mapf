@@ -1,0 +1,40 @@
+[package]
+name = "baselines"
+version = "0.1.0"
+edition = "2021"
+description = "Simple versions of well-known MAPF algorithms, for the leaderboard"
+
+[dependencies]
+mapf-optimal = { path = "../mapf-optimal" }
+
+[dev-dependencies]
+mapf-core = { path = "../mapf-core" }
+wit-bindgen = "0.64"
+
+[[example]]
+name = "cbs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ecbs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "lacam"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "lns"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "pbs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "pibt"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "prioritized"
+crate-type = ["cdylib"]
