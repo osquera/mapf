@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+	<!-- The m of mapf.dev as a path on a grid, with an agent at its end -->
+	<rect width="32" height="32" rx="7" fill="#1f5c43" />
+	<path
+		d="M7 23V9h18v8M16 9v14"
+		fill="none"
+		stroke="#fbfaf7"
+		stroke-width="4"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+	/>
+	<circle cx="25" cy="23" r="3" fill="#f0a35e" />
+</svg>
