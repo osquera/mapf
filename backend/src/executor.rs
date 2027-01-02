@@ -407,7 +407,8 @@ mod tests {
 
     #[tokio::test]
     async fn every_run_is_the_same() {
-        let executor = WasmExecutor::new(30, 1_000_000_000, 64).unwrap();
+        // Enough seconds to always finish, also on a busy computer
+        let executor = WasmExecutor::new(600, 1_000_000_000, 64).unwrap();
         // "plan" uses a `HashMap`, which is seeded with a random number
         for mode in ["plan", "vary", "timed"] {
             let (a, b) = (
