@@ -114,10 +114,24 @@
 {#snippet solverCell(entry: LevelEntry | SuiteEntry, replay?: string)}
 	<td class="py-3 pr-4">
 		<div class="font-medium">{entry.solver_name}</div>
-		<div class="flex flex-wrap gap-x-3 text-sm text-muted">
-			<span>{entry.username}</span>
-			{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
-			{#if entry.orcid}<AccountLink provider="orcid" handle={entry.orcid} />{/if}
+		<div class="flex flex-wrap items-start gap-x-3 text-sm text-muted">
+			{#if entry.github || entry.orcid}
+				<!-- Closes when another entry takes this row -->
+				{#key entry}
+					<details>
+						<summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+							submitted by
+							<span class="underline decoration-line underline-offset-4">{entry.username}</span>
+						</summary>
+						<div class="flex flex-col items-start gap-1 py-1">
+							{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
+							{#if entry.orcid}<AccountLink provider="orcid" handle={entry.orcid} />{/if}
+						</div>
+					</details>
+				{/key}
+			{:else}
+				<span>submitted by {entry.username}</span>
+			{/if}
 			{#if replay}<a href={replay}>Replay</a>{/if}
 		</div>
 	</td>

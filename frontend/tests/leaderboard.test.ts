@@ -83,7 +83,7 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	const cells = page.locator('tbody td');
 	await expect(cells).toHaveText([
 		'1',
-		/^all-score\s+ann\s+GitHub: octocat\s+0000-0001\s*$/,
+		/^all-score\s+submitted by\s+ann\s+GitHub: octocat\s+0000-0001\s*$/,
 		'Conflict-based search',
 		'71.2',
 		'2/3',
@@ -93,7 +93,11 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	]);
 	const paper = page.getByRole('link', { name: 'Conflict-based search' });
 	await expect(paper).toHaveAttribute('href', 'https://doi.org/cbs');
+	// Linked accounts only show after clicking the name
 	const orcid = page.getByRole('link', { name: '0000-0001' });
+	await expect(orcid).toBeHidden();
+	await page.getByText('submitted by ann').click();
+	await expect(page.getByRole('link', { name: 'GitHub: octocat' })).toBeVisible();
 	await expect(orcid).toHaveAttribute('href', 'https://orcid.org/0000-0001');
 	await expect(orcid.locator('img')).toBeVisible();
 	const mapPapers = page.getByTestId('map-papers').getByRole('link');
@@ -104,6 +108,7 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 
 	await page.getByLabel('Rank by').selectOption('speed');
 	await expect(cells).toContainText(['all-speed']);
+	await expect(orcid).toBeHidden();
 	await page.getByLabel('Maps').selectOption('maze');
 	await expect(cells).toContainText(['maze-speed']);
 	await expect(mapPapers).toHaveText([
@@ -113,7 +118,7 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await page.getByLabel('Level').selectOption({ label: 'maze-32-32-2-even-1' });
 	await expect(cells).toHaveText([
 		'1',
-		/^level-2\s+bob\s*$/,
+		/^level-2\s+submitted by bob\s*$/,
 		'Li et al., 2026',
 		'71.2',
 		'12 ✓',
@@ -123,7 +128,7 @@ test('leaderboard ranks suites and single levels', async ({ page }) => {
 	await page.getByLabel('Agents').selectOption('10');
 	await expect(cells).toHaveText([
 		'1',
-		/^level-10\s+bob\s*$/,
+		/^level-10\s+submitted by bob\s*$/,
 		'Li et al., 2026',
 		'71.2',
 		'12',
@@ -151,7 +156,7 @@ test('leaderboard shows other versions and solvers from earlier ones', async ({ 
 	const earlier = page.getByTestId('earlier');
 	await expect(ranking).toContainText('v2-all');
 	await expect(earlier.locator('tbody td')).toHaveText([
-		/^old\s+bob\s*$/,
+		/^old\s+submitted by bob\s*$/,
 		'Li et al., 2026',
 		'34 in version 1',
 		'71.2',
