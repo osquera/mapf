@@ -13,3 +13,10 @@ test('docs have a table of contents and fit on a phone', async ({ page }) => {
 	// Long lines of code scroll by themselves
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test('the leaderboard links to how scores are calculated', async ({ page }) => {
+	await page.goto('/leaderboard');
+	await page.getByRole('link', { name: 'How the score is calculated' }).click();
+	await expect(page.getByRole('heading', { name: 'Score', exact: true })).toBeInViewport();
+	await expect(page.getByRole('cell', { name: '100 million' })).toBeVisible();
+});

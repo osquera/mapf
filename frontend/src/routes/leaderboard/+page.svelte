@@ -171,9 +171,9 @@
 	{#if ladder}
 		Cost is the sum of all agents' arrival times. A ✓ means it is proven to be the lowest possible.
 	{:else}
-		A solved level gives up to 100 points for its cost, for being optimal and for using few
-		instructions. Unsolved levels give 0, and the score is the average.
-		<a href="/docs#solver">Read more</a>
+		A solved level gives up to 50 points for a low cost, 20 if it is the lowest possible, and 30 for
+		using few instructions. Unsolved levels give 0, and the score is the average.
+		<a href="/docs#score">How the score is calculated</a>
 	{/if}
 </p>
 

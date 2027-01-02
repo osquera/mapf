@@ -10,6 +10,15 @@
 		{ id: 'build', title: 'Build a solver' },
 		{ id: 'scripts', title: 'Submit from a script' }
 	];
+
+	// Must match backend/src/scoring.rs
+	const SPEED_POINTS = [
+		['1 million', '27.7'],
+		['10 million', '22.2'],
+		['100 million', '15.0'],
+		['1 billion', '7.5'],
+		['10 billion or more', '0.0']
+	];
 </script>
 
 <svelte:head>
@@ -121,12 +130,65 @@
 
 		{@render heading('score')}
 		<p>
-			Each solved level gives up to 100 points: 50 for cost, 20 if the cost is the lowest possible,
-			and 30 for using few instructions, down to 0 from 10 billion on. On some hard levels, nobody
-			knows the lowest possible cost. There the cost is compared with one that no solution can be
-			below, and the other 80 points count as 100, unless a solution reaches it. Cost is the sum
-			over all agents of the timestep at which they reach their goal for good, including time spent
-			waiting.
+			Each solved level gives up to 100 points, and an unsolved one 0. The score on the
+			<a href="/leaderboard">leaderboard</a> is the average over all levels, and doesn't depend on other
+			solvers.
+		</p>
+		<table>
+			<thead>
+				<tr><th>Part</th><th>Points</th></tr>
+			</thead>
+			<tbody>
+				<tr><td>Cost</td><td>50 × lowest possible cost / cost</td></tr>
+				<tr><td>Optimal</td><td>20 if the cost is the lowest possible, otherwise 0</td></tr>
+				<tr>
+					<td>Speed</td>
+					<td
+						>30 × (1 − ln(1 + instructions / 10<sup>6</sup>) / ln(1 + 10<sup>4</sup>)), at least 0</td
+					>
+				</tr>
+			</tbody>
+		</table>
+		<p>
+			<strong>Cost</strong> is the sum over all agents of the timestep at which they reach their goal
+			for good, including time spent waiting.
+		</p>
+		<p>
+			<strong>Speed</strong> is logarithmic: from 10 billion down to 10 million instructions, every ten
+			times fewer give about 7 points more. Below that, there is less left to gain.
+		</p>
+		<table>
+			<thead>
+				<tr><th>Instructions</th><th>Points for speed</th></tr>
+			</thead>
+			<tbody>
+				{#each SPEED_POINTS as [instructions, points] (instructions)}
+					<tr><td>{instructions}</td><td>{points}</td></tr>
+				{/each}
+			</tbody>
+		</table>
+
+		<h3>Example</h3>
+		<p>
+			A solution costs 125, the lowest possible cost is 100, and the solver used 100 million
+			instructions. That gives 50 × 100 / 125 = 40 points for cost, 0 for optimal and 15 for speed:
+			<strong>55</strong> in total. With a cost of 100 it would be 50 + 20 + 15 =
+			<strong>85</strong>.
+		</p>
+
+		<h3>When the lowest possible cost isn't known</h3>
+		<p>
+			On some hard levels, nobody knows the lowest possible cost. There the cost is compared with
+			one that no solution can be below. A solution that reaches it is optimal and scored as above.
+			For any other we can't tell, so the 20 points are left out and the other 80 count as 100: the
+			example would get 55 × 100 / 80 = <strong>69</strong>.
+		</p>
+
+		<h3>Columns on the leaderboard</h3>
+		<p>
+			<strong>Cost score</strong> and <strong>Speed score</strong> show those two parts from 0 to
+			100 instead of 50 and 30, also averaged over all levels. <strong>Optimal</strong> is the number
+			of levels solved with a cost that is proven to be the lowest possible.
 		</p>
 
 		{@render heading('build')}
@@ -197,6 +259,7 @@ cargo build --release --target wasm32-wasip2</pre>
 
 	p,
 	pre,
+	table,
 	article ul,
 	ol {
 		margin-bottom: 1rem;
@@ -221,6 +284,25 @@ cargo build --release --target wasm32-wasip2</pre>
 
 	li::marker {
 		color: var(--color-muted);
+	}
+
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 0.9375rem;
+	}
+
+	th,
+	td {
+		padding: 0.5rem 1rem 0.5rem 0;
+		border-bottom: 1px solid var(--color-line);
+		text-align: left;
+		vertical-align: top;
+	}
+
+	th {
+		color: var(--color-muted);
+		font-weight: 400;
 	}
 
 	code,
