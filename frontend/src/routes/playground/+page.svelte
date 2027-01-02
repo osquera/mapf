@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { backendClient } from '$lib/api';
 	import Button from '$lib/components/Button.svelte';
 	import Field from '$lib/components/Field.svelte';
@@ -22,8 +22,8 @@
 		/** Only measured on the server */
 		instructions?: number | null;
 		score?: number;
-		/** Who found it, for solutions from the leaderboard */
-		author?: string;
+		/** Whose solution from the leaderboard this is */
+		author?: { solver: string; user: string };
 		/** Why it doesn't count */
 		problem?: string;
 		/** When and to whom that happened */
@@ -57,6 +57,7 @@
 	let result = $state.raw<Result | null>(null);
 	let error: string | null = $state(null);
 	let selected: number | null = $state(null);
+	let solverHeading: HTMLElement | undefined = $state();
 
 	const ladder = $derived(ladders.find((l) => l.scenario === scenarioId));
 	const level = $derived(ladder?.levels.find((l) => l.agents === numAgents));
@@ -132,8 +133,15 @@
 			makespan: solution.makespan,
 			instructions: solution.instruction_count,
 			score: solution.score,
-			author: `${solution.solver_name} by ${solution.username}`
+			author: { solver: solution.solver_name, user: solution.username }
 		};
+	}
+
+	/** Leave the replay, so that a solver can be chosen */
+	async function chooseSolver() {
+		clearResult();
+		await tick();
+		solverHeading?.focus();
 	}
 
 	function handleSourceChange() {
@@ -412,51 +420,68 @@
 		</section>
 
 		<section aria-labelledby="solver-heading">
-			<h2 id="solver-heading" class="border-b border-ink pb-2 font-semibold">Solver</h2>
-			<div class="mt-3 flex gap-6">
-				{@render choice('Built-in', solver === 'built-in', () => (solver = 'built-in'), 'solver')}
-				{@render choice('Your own', solver === 'file', () => (solver = 'file'), 'solver')}
-			</div>
-			<p class="mt-3 text-sm text-muted">
-				{#if solver === 'built-in'}
-					<a href="https://doi.org/10.1609/aaai.v37i10.26377" target="_blank" rel="noopener"
-						>LaCAM</a
-					>, which is fast but doesn’t look for the best solution. Runs in your browser.
-				{:else}
-					Runs on our server, with the <a href="/docs">limits of the leaderboard</a>.
+			<h2
+				id="solver-heading"
+				class="border-b border-ink pb-2 font-semibold outline-none"
+				tabindex="-1"
+				bind:this={solverHeading}
+			>
+				Solver
+			</h2>
+			{#if result?.author}
+				<p class="mt-3">
+					<span class="font-medium">{result.author.solver}</span> by {result.author.user}
+				</p>
+				<p class="mt-1 mb-4 text-sm text-muted">
+					This is its solution from the <a href="/leaderboard">leaderboard</a>.
+				</p>
+				<Button onclick={chooseSolver}>Try another solver</Button>
+			{:else}
+				<div class="mt-3 flex gap-6">
+					{@render choice('Built-in', solver === 'built-in', () => (solver = 'built-in'), 'solver')}
+					{@render choice('Your own', solver === 'file', () => (solver = 'file'), 'solver')}
+				</div>
+				<p class="mt-3 text-sm text-muted">
+					{#if solver === 'built-in'}
+						<a href="https://doi.org/10.1609/aaai.v37i10.26377" target="_blank" rel="noopener"
+							>LaCAM</a
+						>, which is fast but doesn’t look for the best solution. Runs in your browser.
+					{:else}
+						Runs on our server, with the <a href="/docs">limits of the leaderboard</a>.
+					{/if}
+				</p>
+				{#if solver === 'file'}
+					<label class="mt-3 block text-sm text-muted">
+						Solver (.wasm)
+						<input
+							type="file"
+							accept=".wasm"
+							class="mt-2 block w-full"
+							onchange={(e) => (wasm = e.currentTarget.files?.[0] ?? null)}
+						/>
+					</label>
 				{/if}
-			</p>
-			{#if solver === 'file'}
-				<label class="mt-3 block text-sm text-muted">
-					Solver (.wasm)
-					<input
-						type="file"
-						accept=".wasm"
-						class="mt-2 block w-full"
-						onchange={(e) => (wasm = e.currentTarget.files?.[0] ?? null)}
-					/>
-				</label>
-			{/if}
-			{#if tooLarge}
-				<p class="mt-3 text-sm">This level needs more memory than a browser has.</p>
-			{/if}
-			<div class="mt-4">
-				{#if running}
-					<Button onclick={clearResult}>Stop</Button>
-					<span class="ml-3 text-sm text-muted" role="status">Running…</span>
-				{:else}
-					<Button
-						main
-						onclick={run}
-						disabled={!problem?.agents.length ||
-							!!pendingStart ||
-							tooLarge ||
-							(solver === 'file' && !wasm)}
-					>
-						Run
-					</Button>
+				{#if tooLarge}
+					<p class="mt-3 text-sm">This level needs more memory than a browser has.</p>
 				{/if}
-			</div>
+				<div class="mt-4">
+					{#if running}
+						<Button onclick={clearResult}>Stop</Button>
+						<span class="ml-3 text-sm text-muted" role="status">Running…</span>
+					{:else}
+						<Button
+							main
+							onclick={run}
+							disabled={!problem?.agents.length ||
+								!!pendingStart ||
+								tooLarge ||
+								(solver === 'file' && !wasm)}
+						>
+							Run
+						</Button>
+					{/if}
+				</div>
+			{/if}
 		</section>
 
 		{#if error}
@@ -468,9 +493,6 @@
 				<h2 id="result-heading" class="border-b border-ink pb-2 font-semibold">Result</h2>
 				{#if result.problem}
 					<div class="mt-4"><Notice error>Not solved. {result.problem}</Notice></div>
-				{/if}
-				{#if result.author}
-					<p class="mt-3 text-sm text-muted">Found by {result.author}.</p>
 				{/if}
 				<dl class="divide-y divide-line">
 					{#if result.score !== undefined}

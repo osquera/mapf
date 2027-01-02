@@ -190,6 +190,16 @@ test('replays a solution from the leaderboard', async ({ page }) => {
 	await page.goto('/leaderboard');
 	await page.getByLabel('Level').selectOption(SCENARIO);
 	await page.getByRole('link', { name: 'Replay' }).click(); // only one
-	await expect(result(page)).toContainText('Found by fast by ann');
 	await expect(result(page)).toContainText('90.0 / 100');
+	// Names the solver it is from, and not one that could run instead
+	const solver = page.getByRole('region', { name: 'Solver' });
+	await expect(solver).toContainText('fast by ann');
+	await expect(solver).not.toContainText('LaCAM');
+
+	await solver.getByRole('button', { name: 'Try another solver' }).click();
+	await expect(result(page)).toHaveCount(0);
+	await expect(solver).toContainText('LaCAM');
+	await expect(solver).not.toContainText('fast by ann');
+	await solver.getByRole('button', { name: 'Run' }).click();
+	await expect(result(page)).toContainText('Cost');
 });
