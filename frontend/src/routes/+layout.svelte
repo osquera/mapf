@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import ThemeButton from '$lib/components/ThemeButton.svelte';
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
 
@@ -30,10 +31,13 @@
 			<a
 				href="/"
 				aria-current={page.url.pathname === '/' ? 'page' : undefined}
-				class="mr-auto w-full font-semibold tracking-tight text-ink no-underline sm:w-auto"
+				class="mr-auto font-semibold tracking-tight text-ink no-underline"
 			>
 				mapf.dev
 			</a>
+			<div class="self-center sm:order-last"><ThemeButton /></div>
+			<!-- The links go below on phones -->
+			<div class="w-full sm:hidden"></div>
 			{#each links as { href, label } (href)}
 				<a
 					{href}

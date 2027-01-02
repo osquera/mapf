@@ -77,14 +77,13 @@
 	}
 
 	onMount(() => {
-		const dark = matchMedia('(prefers-color-scheme: dark)');
-		const update = () => theme++;
-		dark.addEventListener('change', update);
+		const observer = new MutationObserver(() => theme++);
+		observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
 		if (loop) {
 			if (matchMedia('(prefers-reduced-motion: reduce)').matches) currentStep = maxSteps / 3;
 			else togglePlay();
 		}
-		return () => dark.removeEventListener('change', update);
+		return () => observer.disconnect();
 	});
 
 	function stop() {
