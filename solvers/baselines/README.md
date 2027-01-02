@@ -11,6 +11,8 @@ aren't the code of the papers' authors, so they don't show how good a method can
 | `prioritized` | One agent after the other | Erdmann and Lozano-Pérez, 1987 | No order works in time |
 | `pbs` | Searches for who gives way to whom | Ma et al., 2019 | No priorities work |
 | `ecbs` | Resolves collisions, within 10% of the best cost | Barer et al., 2014 | Out of instructions |
+| `astar` | Search over the positions of all agents, only optimal solutions | Standley, 2010 | Out of memory or instructions |
+| `astar_manhattan` | The same, but its estimates ignore walls | Standley, 2010 | Out of memory or instructions |
 | `cbs` | Resolves collisions, only optimal solutions | Sharon et al., 2012 | Out of instructions |
 
 Each is a file in `src/` with a `solve` function. `cbs` uses

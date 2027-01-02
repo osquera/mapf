@@ -12,6 +12,14 @@ mapf-core = { path = "../mapf-core" }
 wit-bindgen = "0.64"
 
 [[example]]
+name = "astar"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "astar_manhattan"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "cbs"
 crate-type = ["cdylib"]
 

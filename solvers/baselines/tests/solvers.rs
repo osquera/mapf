@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, fs};
 
-use baselines::{cbs, ecbs, lacam, lns, pbs, pibt, prioritized, Path, World};
+use baselines::{astar, cbs, ecbs, lacam, lns, pbs, pibt, prioritized, Path, World};
 use mapf_core::{GridMap, Scenario};
 
 type Solve = fn(&mut World) -> Option<Vec<Path>>;
@@ -50,7 +50,8 @@ fn check(world: &World, paths: &[Path]) -> usize {
 
 #[test]
 fn solutions_are_valid() {
-    let solvers: [(&str, Solve); 7] = [
+    let solvers: [(&str, Solve); 8] = [
+        ("astar", astar::solve_exact),
         ("cbs", cbs::solve),
         ("ecbs", ecbs::solve),
         ("lacam", lacam::solve),
@@ -74,6 +75,9 @@ fn solutions_are_valid() {
             let paths = solve(&mut world).unwrap_or_else(|| panic!("{name} failed on {map}"));
             let cost = check(&world, &paths);
             assert!(cost >= best, "{name} beats the optimum on {map}");
+            if name == "astar" {
+                assert_eq!(cost, best, "{name} on {map}");
+            }
             if name == "ecbs" {
                 assert!(cost as f64 <= 1.1 * best as f64, "{cost} on {map}");
             }
@@ -87,5 +91,18 @@ fn crowds_are_solved() {
         let mut world = world("random-32-32-20", 90);
         let paths = solve(&mut world).unwrap_or_else(|| panic!("{name} failed"));
         check(&world, &paths);
+    }
+}
+
+/// Without the walls in its estimates, A* only solves small problems
+#[test]
+fn estimates_do_not_change_the_cost() {
+    for map in ["empty-8-8", "random-32-32-20", "room-32-32-4"] {
+        let costs = [cbs::solve, astar::solve_exact, astar::solve_manhattan].map(|solve| {
+            let mut world = world(map, 10);
+            let paths = solve(&mut world).unwrap();
+            check(&world, &paths)
+        });
+        assert_eq!(costs, [costs[0]; 3], "{map}");
     }
 }

@@ -16,6 +16,8 @@ pub struct World {
     pub neighbours: Vec<[u32; 4]>,
     /// Where each cell is on the map, row by row
     pub tiles: Vec<u32>,
+    /// Of the map
+    pub width: u32,
     pub starts: Vec<u32>,
     pub goals: Vec<u32>,
     /// One per agent
@@ -57,6 +59,7 @@ impl World {
                 .collect(),
             goals,
             tiles,
+            width: width as u32,
             started,
         }
     }
