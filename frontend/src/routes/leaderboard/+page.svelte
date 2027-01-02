@@ -121,7 +121,10 @@
 					<details>
 						<summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
 							submitted by
-							<span class="underline decoration-line underline-offset-4">{entry.username}</span>
+							<span
+								class="text-accent underline decoration-accent/35 underline-offset-3 hover:decoration-accent"
+								>{entry.username}</span
+							>
 						</summary>
 						<div class="flex flex-col items-start gap-1 py-1">
 							{#if entry.github}<AccountLink provider="github" handle={entry.github} />{/if}
