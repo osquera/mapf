@@ -71,3 +71,12 @@ test.describe('Leaderboard page', () => {
 		await expect(page.locator('th:has-text("Score")').first()).toBeVisible();
 	});
 });
+
+test('the icons are images', async ({ page, request }) => {
+	await page.goto('/');
+	for (const rel of ['icon', 'apple-touch-icon']) {
+		const href = await page.locator(`link[rel="${rel}"]`).getAttribute('href');
+		const response = await request.get(new URL(href!, page.url()).href);
+		expect(response.headers()['content-type']).toMatch(/^image\//);
+	}
+});
