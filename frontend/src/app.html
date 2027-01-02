@@ -10,6 +10,25 @@
 			name="description"
 			content="mapf.dev is an open benchmark for multi-agent path finding (MAPF)"
 		/>
+		<script>
+			// Here, so that the page never shows in the wrong colours first
+			{
+				const dark = matchMedia('(prefers-color-scheme: dark)');
+				const apply = () => {
+					let theme = dark.matches ? 'dark' : 'light';
+					try {
+						theme = localStorage.getItem('theme') ?? theme;
+					} catch {
+						// Storage can be blocked
+					}
+					document.documentElement.dataset.theme = theme;
+				};
+				apply();
+				dark.addEventListener('change', apply);
+				// Chosen in another tab
+				addEventListener('storage', apply);
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

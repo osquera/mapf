@@ -2,6 +2,9 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 
+/* app.html sets the theme */
+@custom-variant dark (&:where([data-theme='dark'] *));
+
 @theme {
 	--font-sans: 'Inter Variable', system-ui, sans-serif;
 	--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
@@ -17,7 +20,7 @@
 }
 
 :root {
-	color-scheme: light dark;
+	color-scheme: light;
 
 	/* Read by MapViewer. The agents' colours can be told apart by colour-blind people */
 	--map-free: #ffffff;
@@ -31,27 +34,27 @@
 	--agent-6: #3f9bd1;
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		--color-paper: #141412;
-		--color-surface: #1d1d1a;
-		--color-line: #35342f;
-		--color-ink: #ecebe4;
-		--color-muted: #a5a298;
-		--color-accent: #85c9a8;
-		--color-accent-strong: #aadfc5;
-		--color-danger: #f2998c;
+:root[data-theme='dark'] {
+	color-scheme: dark;
 
-		--map-free: #1d1d1a;
-		--map-wall: #45443d;
-		--map-grid: #262622;
-		--agent-1: #3d9bd6;
-		--agent-2: #ea7a2c;
-		--agent-3: #27b88d;
-		--agent-4: #d583b0;
-		--agent-5: #e3a92f;
-		--agent-6: #8cc8ea;
-	}
+	--color-paper: #141412;
+	--color-surface: #1d1d1a;
+	--color-line: #35342f;
+	--color-ink: #ecebe4;
+	--color-muted: #a5a298;
+	--color-accent: #85c9a8;
+	--color-accent-strong: #aadfc5;
+	--color-danger: #f2998c;
+
+	--map-free: #1d1d1a;
+	--map-wall: #45443d;
+	--map-grid: #262622;
+	--agent-1: #3d9bd6;
+	--agent-2: #ea7a2c;
+	--agent-3: #27b88d;
+	--agent-4: #d583b0;
+	--agent-5: #e3a92f;
+	--agent-6: #8cc8ea;
 }
 
 @layer base {

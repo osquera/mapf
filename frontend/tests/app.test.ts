@@ -80,3 +80,23 @@ test('the icons are images', async ({ page, request }) => {
 		expect(response.headers()['content-type']).toMatch(/^image\//);
 	}
 });
+
+test('switches between light and dark mode', async ({ page }) => {
+	await page.emulateMedia({ colorScheme: 'light' });
+	await page.goto('/');
+	const root = page.locator('html');
+	const button = page.getByRole('button', { name: 'Switch between light and dark mode' });
+	await expect(root).toHaveAttribute('data-theme', 'light');
+	await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(251, 250, 247)');
+
+	await button.click();
+	await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(20, 20, 18)');
+	await page.reload();
+	await expect(root).toHaveAttribute('data-theme', 'dark');
+
+	// Follows the system again once they agree
+	await button.click();
+	await expect(root).toHaveAttribute('data-theme', 'light');
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await expect(root).toHaveAttribute('data-theme', 'dark');
+});

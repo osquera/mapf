@@ -123,7 +123,8 @@
 			have run.
 		</li>
 		<li>
-			<strong>Cookies:</strong> one, which keeps you signed in for 30 days. There are no ads and no tracking.
+			<strong>Cookies:</strong> one, which keeps you signed in for 30 days. Your choice of light or dark
+			mode is only saved in your browser. There are no ads and no tracking.
 		</li>
 		<li>
 			<strong>Logs and backups:</strong> the server logs IP addresses to handle errors and abuse. Logs
