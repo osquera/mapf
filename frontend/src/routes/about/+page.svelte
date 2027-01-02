@@ -147,4 +147,12 @@
 		where the source code is too (AGPL-3.0). For anything else, write to
 		<a href="mailto:hello@mapf.dev">hello@mapf.dev</a>.
 	</p>
+
+	{@render heading('Support', 'support')}
+	<p>
+		mapf.dev is free to use. If you'd like to help pay for the server, you can donate through
+		<a href="https://github.com/sponsors/osquera">GitHub Sponsors</a> or
+		<a href="https://ko-fi.com/osquera">Ko-fi</a>. Donations have no influence on results or
+		rankings.
+	</p>
 </article>
