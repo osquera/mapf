@@ -8,7 +8,6 @@ pub type Path = Vec<Cell>;
 pub const UNREACHABLE: u16 = u16::MAX;
 
 pub struct Grid {
-    pub width: usize,
     neighbours: Vec<[Cell; 4]>,
     degree: Vec<u8>,
 }
@@ -32,11 +31,22 @@ impl Grid {
                 }
             }
         }
-        Self {
-            width,
-            neighbours,
-            degree,
+        Self { neighbours, degree }
+    }
+
+    /// From the cells next to each cell. Those that don't exist are left out.
+    pub fn from_neighbours(cells: &[[Cell; 4]]) -> Self {
+        let mut grid = Self {
+            neighbours: vec![[0; 4]; cells.len()],
+            degree: vec![0; cells.len()],
+        };
+        for (cell, around) in cells.iter().enumerate() {
+            for &n in around.iter().filter(|&&n| (n as usize) < cells.len()) {
+                grid.neighbours[cell][grid.degree[cell] as usize] = n;
+                grid.degree[cell] += 1;
+            }
         }
+        grid
     }
 
     pub fn neighbours(&self, cell: Cell) -> &[Cell] {

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "solvers/baselines",
     "solvers/mapf-core",
     "solvers/mapf-lacam",
     "solvers/mapf-optimal",
@@ -8,6 +9,15 @@ members = [
     "backend",
 ]
 
-# Its tests are searches, which take minutes without optimisation
+# Their tests are searches, which take minutes without optimisation
 [profile.dev.package.mapf-optimal]
 opt-level = 3
+
+[profile.dev.package.baselines]
+opt-level = 3
+
+# For solvers, which are scored by their speed
+[profile.solver]
+inherits = "release"
+lto = true
+codegen-units = 1

@@ -28,6 +28,27 @@ pub struct Bound {
 
 /// `None` if an agent can't reach its goal.
 pub fn solve(grid: &Grid, starts: &[Cell], goals: &[Cell], limit: Duration) -> Option<Bound> {
+    search(grid, starts, goals, limit, false)
+}
+
+/// Paths with the lowest possible cost. Unlike `solve`, this gives up as soon as it is
+/// clear that there is too little time, instead of looking for a better bound.
+pub fn solve_all(
+    grid: &Grid,
+    starts: &[Cell],
+    goals: &[Cell],
+    limit: Duration,
+) -> Option<Vec<Path>> {
+    search(grid, starts, goals, limit, true)?.paths
+}
+
+fn search(
+    grid: &Grid,
+    starts: &[Cell],
+    goals: &[Cell],
+    limit: Duration,
+    all_or_nothing: bool,
+) -> Option<Bound> {
     let deadline = Instant::now() + limit;
     let agents = starts.iter().zip(goals).map(|(&start, &goal)| {
         let to_goal = grid.distances(goal, &[]);
@@ -100,9 +121,10 @@ pub fn solve(grid: &Grid, starts: &[Cell], goals: &[Cell], limit: Duration) -> O
         let mut outside = Traffic::default();
         let others = (0..paths.len()).filter(|&i| group_of[i] != keep);
         others.for_each(|i| outside.add(&paths[i]));
-        // Leave time for the other groups
         let now = Instant::now();
-        let deadline = now + deadline.saturating_duration_since(now) / 2;
+        let left = deadline.saturating_duration_since(now);
+        // Leave time for the other groups, unless one failure ends it all
+        let deadline = now + if all_or_nothing { left } else { left / 2 };
         let search = Search::new(&world, &mut cache, group.agents.clone(), &outside, deadline);
         match search.solve(group.cost) {
             Outcome::Optimal(found) => {
@@ -111,6 +133,7 @@ pub fn solve(grid: &Grid, starts: &[Cell], goals: &[Cell], limit: Duration) -> O
                     paths[agent] = path;
                 }
             }
+            Outcome::AtLeast(_) if all_or_nothing => return None,
             Outcome::AtLeast(cost) => {
                 group.cost = group.cost.max(cost);
                 group.solved = false;
