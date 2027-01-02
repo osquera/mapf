@@ -376,13 +376,11 @@ async fn ranks_submitted_solvers() {
         .sum::<f64>()
         / 28.0;
     assert!((board["entries"][0]["score"].as_f64().unwrap() - average).abs() < 1e-4);
-    // The best solution of each level can be replayed, the others are not stored
     let level = "scenario_id=scen-even/empty-8-8-even-1.scen&num_agents=10";
     let path = format!("/api/leaderboard/level?map_name=empty-8-8.map&{level}");
     let board = arena.get(&path).await;
     let entries = board["entries"].as_array().unwrap();
     assert_eq!(entries[0]["has_solution"], true);
-    assert!(entries[1..].iter().all(|e| e["has_solution"] == false));
     let id = entries[0]["submission_id"].as_str().unwrap();
     let solution = arena
         .get(&format!("/api/submissions/{id}/solution?{level}"))
@@ -392,12 +390,26 @@ async fn ranks_submitted_solvers() {
     assert_eq!(moves.len(), 10);
     let cost: usize = moves.iter().map(|m| m.as_str().unwrap().len()).sum();
     assert_eq!(solution["cost"], cost);
-    let levels_solved = "SELECT COUNT(DISTINCT (scenario_id, num_agents))
-        FROM verification_results WHERE valid";
-    assert_eq!(
-        arena.count("SELECT COUNT(*) FROM level_solutions").await,
-        arena.count(levels_solved).await
-    );
+
+    // Not only the best solver of a level can be replayed
+    let mut naive_results = naive["results"].as_array().unwrap().iter();
+    let easy = naive_results.find(|r| r["valid"] == true).unwrap();
+    let board = arena
+        .get(&format!(
+            "/api/leaderboard/level?map_name={}&scenario_id={}&num_agents={}",
+            easy["map_name"].as_str().unwrap(),
+            easy["scenario_id"].as_str().unwrap(),
+            easy["num_agents"],
+        ))
+        .await;
+    let entries = board["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3, "two naive ones and a good one");
+    assert!(entries.iter().all(|e| e["has_solution"] == true));
+    let stored = "SELECT COUNT(*) FROM level_solutions";
+    let levels_solved = "SELECT COUNT(DISTINCT (user_id, solver_name, scenario_id, num_agents))
+        FROM verification_results JOIN solver_submissions s ON s.id = submission_id
+        WHERE valid";
+    assert_eq!(arena.count(stored).await, arena.count(levels_solved).await);
 
     // Not while it is under review
     sqlx::query("UPDATE solver_submissions SET review = 'flagged'")
@@ -411,6 +423,21 @@ async fn ranks_submitted_solvers() {
         .execute(&arena.db)
         .await
         .unwrap();
+
+    // Submitting a solver again brings back missing solutions, but adds no others
+    sqlx::query("DELETE FROM level_solutions WHERE num_agents = 10")
+        .execute(&arena.db)
+        .await
+        .unwrap();
+    let again = arena.submit(&ann, "plan", "empty").await;
+    arena.finished(again).await;
+    let board = arena.get(&path).await;
+    let entries = board["entries"].as_array().unwrap();
+    let replayed = entries.iter().filter(|e| e["has_solution"] == true);
+    let replayed: Vec<_> = replayed.map(|e| &e["submission_id"]).collect();
+    assert_eq!(replayed, [&json!(again)]);
+    let solved = format!("{levels_solved} AND (num_agents <> 10 OR solver_name = 'plan')");
+    assert_eq!(arena.count(stored).await, arena.count(&solved).await);
 
     // A test run on the same level gets the same score
     let request = json!({

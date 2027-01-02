@@ -115,7 +115,7 @@
 	<ul>
 		<li>
 			<strong>Public:</strong> your username, linked GitHub and ORCID accounts, and the names, methods,
-			papers and results of your solvers. The best solution of each level can be replayed by anyone.
+			papers and results of your solvers. Anyone can replay their solutions.
 		</li>
 		<li>
 			<strong>Not public:</strong> your solver files, and your email address if you sign in with it. We
